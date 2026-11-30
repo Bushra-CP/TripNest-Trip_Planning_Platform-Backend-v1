@@ -4,7 +4,7 @@ import { GoogleGenAI } from "@google/genai";
 import { injectable } from "inversify";
 import z from "zod";
 
-export type ItineraryAction = "CREATE" | "MODIFY" | null;
+export type ItineraryAction = "CREATE" | "MODIFY" | "DELETE" | null;
 
 export type UserConfirmation = "YES" | "NO" | null;
 
@@ -106,7 +106,22 @@ Examples:
 - "Add Soochipara Falls to my itinerary."
 - "Move the attraction to Day 3."
 
-5. NONE
+5. DELETE
+The user wants to delete their entire existing itinerary.
+
+Examples:
+- "Delete my itinerary."
+- "Delete my entire travel plan."
+- "I don't want this itinerary anymore. Delete it."
+- "Clear my saved itinerary."
+- "Remove the entire itinerary."
+
+IMPORTANT:
+- DELETE means deleting the entire saved itinerary.
+- Do NOT classify removal of individual attractions as DELETE.
+- Removing, replacing, adding, or moving individual attractions is MODIFY.
+
+6. NONE
 The user is asking general travel questions, providing trip details,
 answering a planning question, or confirming/rejecting a pending request.
 
@@ -125,7 +140,7 @@ IMPORTANT RULES:
   the user also requests a fresh itinerary.
 - A request to add, remove, replace, or move individual attractions
   is MODIFY.
-- Confirmation or rejection of a pending request is NONE.
+- Confirmation or rejection of a pending request is NONE.\n- DELETE means the user wants the entire saved itinerary removed, not individual attractions.
 - Do not infer an itinerary request merely because the conversation
   concerns travel.
 - Return valid JSON only.
@@ -134,7 +149,7 @@ IMPORTANT RULES:
 Required JSON format:
 
 {
-  "intent": "NORMAL_CREATE" | "REGENERATE" | "DURATION_CHANGE" | "MODIFY" | "NONE"
+  "intent": "NORMAL_CREATE" | "REGENERATE" | "DURATION_CHANGE" | "MODIFY" | "DELETE" | "NONE"
 }
 
 User message:
@@ -160,7 +175,14 @@ ${JSON.stringify(userMessage)}
       const parsed: unknown = JSON.parse(text);
 
       const schema = z.object({
-        intent: z.enum(["NORMAL_CREATE", "REGENERATE", "DURATION_CHANGE", "MODIFY", "NONE"]),
+        intent: z.enum([
+          "NORMAL_CREATE",
+          "REGENERATE",
+          "DURATION_CHANGE",
+          "MODIFY",
+          "DELETE",
+          "NONE",
+        ]),
       });
 
       const result = schema.safeParse(parsed);
@@ -196,6 +218,13 @@ ${JSON.stringify(userMessage)}
           return {
             itineraryRequested: true,
             itineraryAction: "MODIFY",
+            generationReason: null,
+          };
+
+        case "DELETE":
+          return {
+            itineraryRequested: true,
+            itineraryAction: "DELETE",
             generationReason: null,
           };
 
@@ -1267,7 +1296,11 @@ REQUIRED JSON:
       return this._emptyResult();
     }
 
-    if (parsed.itineraryAction !== "CREATE" && parsed.itineraryAction !== "MODIFY") {
+    if (
+      parsed.itineraryAction !== "CREATE" &&
+      parsed.itineraryAction !== "MODIFY" &&
+      parsed.itineraryAction !== "DELETE"
+    ) {
       return this._emptyResult();
     }
 

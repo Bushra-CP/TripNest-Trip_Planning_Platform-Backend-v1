@@ -51,6 +51,7 @@ import { knowledgeRouteDecision } from "./knowledge-route-decision";
 import { knowledgeSufficiencyDecision } from "./knowledge-sufficiency-decision";
 import { itineraryGenerationDecision } from "./itinerary-generation-decision";
 import { ItineraryScheduleService } from "@/services/user(traveler)/trip-planning/itinerary/itinerary-schedule.service";
+import { createDeleteItineraryNode } from "./nodes/delete-itinerary.node";
 
 const TripState = new StateSchema(tripGraphStateSchema);
 
@@ -134,6 +135,8 @@ export const createTripGraph = (
     itineraryModificationValidationService,
   );
 
+  const deleteItinerary = createDeleteItineraryNode(itineraryService);
+
   // Answer questions about a proposed itinerary modification.
   const answerModificationClarification = createAnswerModificationClarificationNode();
 
@@ -170,6 +173,7 @@ export const createTripGraph = (
     .addNode("validateItineraryModification", validateItineraryModification)
     .addNode("checkItineraryModificationFeasibility", checkItineraryModificationFeasibility)
     .addNode("applyItineraryModification", applyItineraryModification)
+    .addNode("deleteItinerary", deleteItinerary)
     .addNode("answerModificationClarification", answerModificationClarification)
 
     // Register recommendation node.
@@ -208,6 +212,8 @@ export const createTripGraph = (
       validateItineraryModification: "validateItineraryModification",
 
       applyItineraryModification: "applyItineraryModification",
+
+      deleteItinerary: "deleteItinerary",
 
       answerModificationClarification: "answerModificationClarification",
 
@@ -248,6 +254,9 @@ export const createTripGraph = (
 
     // Apply only after user confirmation.
     .addEdge("applyItineraryModification", END)
+
+    // Delete only after user confirmation.
+    .addEdge("deleteItinerary", END)
 
     // Answer clarification questions without changing the proposal.
     .addEdge("answerModificationClarification", END)
