@@ -35,3 +35,9 @@ export interface PendingItineraryChange {
 
   description: string;
 }
+
+export interface PendingDurationChange {
+  newTotalDays: number;
+}
+
+export type ItineraryGenerationReason = "NORMAL" | "REGENERATE" | "DURATION_CHANGE";

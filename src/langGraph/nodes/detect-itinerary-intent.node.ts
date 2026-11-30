@@ -18,10 +18,12 @@ export const createDetectItineraryIntentNode = (itineraryIntentService: Itinerar
       modificationClarificationRequested: state.modificationClarificationRequested,
       recommendationRequested: state.recommendationRequested,
       recommendationDayNumber: state.recommendationDayNumber,
+      generationReason: state.generationReason,
+      pendingDurationChange: state.pendingDurationChange,
+      previousTripRequirements: state.previousTripRequirements,
     });
 
     // Prepare conversation history for recommendation detection.
-
     const conversationHistory = state.conversationHistory
       .map((message) => `${message.role}: ${message.content}`)
       .join("\n");
@@ -247,6 +249,9 @@ export const createDetectItineraryIntentNode = (itineraryIntentService: Itinerar
           itineraryAction: state.itineraryAction,
           confirmationStatus: "CONFIRMED",
 
+          generationReason: state.generationReason,
+          pendingDurationChange: state.pendingDurationChange,
+
           pendingItineraryChange: state.pendingItineraryChange,
           modificationFeasibility: state.modificationFeasibility,
           proposedItineraryDays: state.proposedItineraryDays,
@@ -317,51 +322,57 @@ export const createDetectItineraryIntentNode = (itineraryIntentService: Itinerar
 
       console.log("NEW ITINERARY INTENT:", newIntent);
 
-      if (newIntent.itineraryRequested) {
-        // A new modification needs its own extracted changes.
-        if (newIntent.itineraryAction === "MODIFY") {
-          const change = await itineraryIntentService.extractModification(
-            state.userMessage,
-            state.recommendedAttractions,
-          );
+      // A new modification needs its own extracted changes.
+      if (newIntent.itineraryRequested && newIntent.itineraryAction === "MODIFY") {
+        const change = await itineraryIntentService.extractModification(
+          state.userMessage,
+          state.recommendedAttractions,
+        );
 
-          return {
-            itineraryRequested: true,
-            itineraryAction: "MODIFY",
-            confirmationStatus: null,
+        return {
+          itineraryRequested: true,
+          itineraryAction: "MODIFY",
+          confirmationStatus: null,
 
-            pendingItineraryChange: change,
-            modificationFeasibility: null,
-            proposedItineraryDays: [],
-            affectedDayNumbers: [],
+          pendingItineraryChange: change,
+          modificationFeasibility: null,
+          proposedItineraryDays: [],
+          affectedDayNumbers: [],
 
-            modificationClarificationRequested: false,
+          modificationClarificationRequested: false,
 
-            recommendationRequested: false,
-            recommendationDayNumber: null,
-            recommendedAttractions: [],
-          };
-        }
+          recommendationRequested: false,
+          recommendationDayNumber: null,
+          recommendedAttractions: [],
+        };
+      }
 
-        // A new creation request replaces the previous request.
-        if (newIntent.itineraryAction === "CREATE") {
-          return {
-            itineraryRequested: true,
-            itineraryAction: "CREATE",
-            confirmationStatus: null,
+      // A new creation request replaces the previous request.
+      if (newIntent.itineraryRequested && newIntent.itineraryAction === "CREATE") {
+        console.log("NEW ITINERARY CREATION REQUEST:", newIntent.generationReason);
 
-            pendingItineraryChange: null,
-            modificationFeasibility: null,
-            proposedItineraryDays: [],
-            affectedDayNumbers: [],
+        return {
+          itineraryRequested: true,
+          itineraryAction: "CREATE",
+          confirmationStatus: null,
 
-            modificationClarificationRequested: false,
+          // Preserve the reason for generating the itinerary.
+          generationReason: newIntent.generationReason,
 
-            recommendationRequested: false,
-            recommendationDayNumber: null,
-            recommendedAttractions: [],
-          };
-        }
+          // Clear any previous duration-change request.
+          pendingDurationChange: null,
+
+          pendingItineraryChange: null,
+          modificationFeasibility: null,
+          proposedItineraryDays: [],
+          affectedDayNumbers: [],
+
+          modificationClarificationRequested: false,
+
+          recommendationRequested: false,
+          recommendationDayNumber: null,
+          recommendedAttractions: [],
+        };
       }
 
       // ------------------------------------------------------------
@@ -464,12 +475,164 @@ export const createDetectItineraryIntentNode = (itineraryIntentService: Itinerar
     // ------------------------------------------------------------
 
     if (result.itineraryRequested && result.itineraryAction === "CREATE") {
-      console.log("ITINERARY CREATION REQUEST DETECTED");
+      console.log("ITINERARY GENERATION REQUEST DETECTED");
+      console.log("GENERATION REASON:", result.generationReason);
+
+      // ------------------------------------------------------------
+      // HANDLE DURATION CHANGE
+      // ------------------------------------------------------------
+
+      if (result.generationReason === "DURATION_CHANGE") {
+        console.log("DURATION CHANGE REQUEST DETECTED");
+
+        const durationResult = await itineraryIntentService.extractDurationChange(
+          state.userMessage,
+          state.tripRequirements?.totalDays ?? 0,
+        );
+
+        console.log("EXTRACTED DURATION:", durationResult);
+
+        // The current duration should come from the existing saved
+        // requirements, not from the extracted new requirements.
+        const currentDays = state.previousTripRequirements.totalDays;
+        const newDays = durationResult.newTotalDays;
+
+        if (currentDays === null) {
+          return {
+            response:
+              "I couldn't determine your current trip duration. Please update your trip details first.",
+
+            itineraryRequested: false,
+            itineraryAction: null,
+            confirmationStatus: null,
+
+            generationReason: null,
+            pendingDurationChange: null,
+          };
+        }
+
+        // ----------------------------------------------------------
+        // 4B-1. INVALID OR UNDETERMINED DURATION
+        // ----------------------------------------------------------
+
+        if (newDays === null) {
+          return {
+            response: durationResult.message,
+
+            itineraryRequested: false,
+            itineraryAction: null,
+            confirmationStatus: null,
+
+            generationReason: null,
+            pendingDurationChange: null,
+          };
+        }
+
+        // ----------------------------------------------------------
+        // 4B-2. REQUESTED DURATION IS THE SAME
+        // ----------------------------------------------------------
+
+        if (newDays === currentDays) {
+          return {
+            response: `Your trip is already planned for ${currentDays} days. There is no duration change needed.`,
+
+            itineraryRequested: false,
+            itineraryAction: null,
+            confirmationStatus: null,
+
+            generationReason: null,
+            pendingDurationChange: null,
+          };
+        }
+
+        // ----------------------------------------------------------
+        // 4B-3. CONSTRUCT THE CONFIRMATION MESSAGE
+        // ----------------------------------------------------------
+
+        const durationChangeMessage = `Your current trip is planned for ${currentDays} days. Changing it to ${newDays} days will generate a new itinerary and replace your existing plan. Are you sure you'd like to proceed?`;
+
+        // ----------------------------------------------------------
+        // 4B-4. WAIT FOR USER CONFIRMATION
+        // ----------------------------------------------------------
+
+        return {
+          response: durationChangeMessage,
+
+          itineraryRequested: true,
+          itineraryAction: "CREATE",
+          confirmationStatus: "PENDING",
+
+          generationReason: "DURATION_CHANGE",
+
+          // Keep the original duration until the new itinerary is
+          // generated successfully.
+          tripRequirements: {
+            ...state.tripRequirements,
+            totalDays: currentDays,
+          },
+
+          // Store the requested duration separately.
+          pendingDurationChange: {
+            newTotalDays: newDays,
+          },
+
+          pendingItineraryChange: null,
+          modificationFeasibility: null,
+
+          proposedItineraryDays: [],
+          affectedDayNumbers: [],
+
+          modificationClarificationRequested: false,
+
+          recommendationRequested: false,
+          recommendationDayNumber: null,
+          recommendedAttractions: [],
+        };
+      }
+
+      // ------------------------------------------------------------
+      // HANDLE NORMAL CREATE OR REGENERATE
+      // ------------------------------------------------------------
+
+      if (result.generationReason === "REGENERATE") {
+        return {
+          response:
+            "Are you sure you want to regenerate your itinerary? I'll create a completely new itinerary based on your current trip requirements.",
+
+          itineraryRequested: true,
+          itineraryAction: "CREATE",
+          confirmationStatus: "PENDING",
+
+          generationReason: "REGENERATE",
+
+          pendingDurationChange: null,
+
+          pendingItineraryChange: null,
+          modificationFeasibility: null,
+
+          proposedItineraryDays: [],
+          affectedDayNumbers: [],
+
+          modificationClarificationRequested: false,
+
+          recommendationRequested: false,
+          recommendationDayNumber: null,
+          recommendedAttractions: [],
+        };
+      }
+
+      // ------------------------------------------------------------
+      // NORMAL ITINERARY CREATION
+      // ------------------------------------------------------------
 
       return {
         itineraryRequested: true,
         itineraryAction: "CREATE",
         confirmationStatus: null,
+
+        generationReason: result.generationReason,
+
+        pendingDurationChange: null,
 
         pendingItineraryChange: null,
         modificationFeasibility: null,

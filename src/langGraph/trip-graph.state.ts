@@ -12,6 +12,8 @@ import { AcquiredKnowledge } from "@/services/user(traveler)/trip-planning/ai-pl
 import {
   ConfirmationStatus,
   ItineraryAction,
+  ItineraryGenerationReason,
+  PendingDurationChange,
   PendingItineraryChange,
 } from "@/interfaces/trip-planning/itinerary/itinerary.interfaces";
 import { IItineraryDay } from "@/interfaces/IModel/trip-planning/itinerary.model.interfaces";
@@ -45,7 +47,7 @@ export interface TripGraphState {
 
   // Knowledge
   currentKnowledgeDestination: string | null;
-  ragContext: KnowledgeChunkSearchResult[]; //Knowledge retrieved from the RAG system.
+  ragContext: KnowledgeChunkSearchResult[];
   ragSources: RagSource[];
 
   knowledgeMetadataField: KnowledgeMetadataFieldOrNull;
@@ -59,9 +61,16 @@ export interface TripGraphState {
   itineraryRequested: boolean;
   itineraryAction: ItineraryAction;
   confirmationStatus: ConfirmationStatus;
+
+  // Generation reason
+  generationReason: ItineraryGenerationReason | null;
+
   pendingItineraryChange: PendingItineraryChange | null;
 
   modificationFeasibility: ModificationFeasibilityResult | null;
+
+  // Duration change state
+  pendingDurationChange: PendingDurationChange | null;
 
   // Tracks clarification questions about a pending modification.
   modificationClarificationRequested: boolean;
@@ -164,14 +173,6 @@ const emptyTripRequirements = {
 
 /*
  * LangGraph state schema.
- *
- * userMessage is supplied for every invocation.
- *
- * The remaining fields have defaults so that
- * the first message can create the initial state.
- *
- * On subsequent messages, LangGraph restores
- * these values from MongoDB checkpointing.
  */
 export const tripGraphStateSchema = {
   userMessage: z.string(),
@@ -198,7 +199,7 @@ export const tripGraphStateSchema = {
 
   currentKnowledgeDestination: z.string().nullable().default(null),
 
-  ragContext: z.array(z.any()).default([]), //Knowledge retrieved from the RAG system.
+  ragContext: z.array(z.any()).default([]),
 
   ragSources: z.array(z.any()).default([]),
 
@@ -224,6 +225,8 @@ export const tripGraphStateSchema = {
   itineraryAction: z.enum(["CREATE", "MODIFY"]).nullable().default(null),
 
   confirmationStatus: z.enum(["PENDING", "CONFIRMED", "REJECTED"]).nullable().default(null),
+
+  generationReason: z.enum(["NORMAL", "REGENERATE", "DURATION_CHANGE"]).nullable().default(null),
 
   pendingItineraryChange: z
     .object({
@@ -279,9 +282,15 @@ export const tripGraphStateSchema = {
     .nullable()
     .default(null),
 
+  pendingDurationChange: z
+    .object({
+      newTotalDays: z.number().int().positive(),
+    })
+    .nullable()
+    .default(null),
+
   modificationClarificationRequested: z.boolean().default(false),
 
-  // Proposed itinerary modification
   proposedItineraryDays: z.array(itineraryDaySchema).default([]),
 
   affectedDayNumbers: z.array(z.number().int().positive()).default([]),
@@ -301,6 +310,7 @@ export const tripGraphStateSchema = {
   response: z.string().default(""),
 
   threadId: z.string().default(""),
+
   tripId: z.string(),
 
   recommendationRequested: z.boolean().default(false),

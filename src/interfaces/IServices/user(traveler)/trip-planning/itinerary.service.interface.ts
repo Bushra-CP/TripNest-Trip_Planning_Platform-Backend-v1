@@ -16,6 +16,8 @@ export interface UpdateItineraryPayload {
   threadId: string;
   title?: string;
   days?: IItineraryDay[];
+
+  requirements?: TripRequirements;
 }
 
 export interface IItineraryService {

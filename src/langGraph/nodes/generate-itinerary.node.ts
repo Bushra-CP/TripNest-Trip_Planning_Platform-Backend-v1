@@ -22,6 +22,8 @@ export const createGenerateItineraryNode = (
         itineraryRequested: state.itineraryRequested,
         itineraryAction: state.itineraryAction,
         confirmationStatus: state.confirmationStatus,
+        generationReason: state.generationReason,
+        pendingDurationChange: state.pendingDurationChange,
       });
 
       if (
@@ -37,7 +39,14 @@ export const createGenerateItineraryNode = (
         };
       }
 
-      const trip = state.tripRequirements;
+      const trip = {
+        ...state.tripRequirements,
+
+        totalDays:
+          state.generationReason === "DURATION_CHANGE" && state.pendingDurationChange?.newTotalDays
+            ? state.pendingDurationChange.newTotalDays
+            : state.tripRequirements.totalDays,
+      };
 
       console.log("TRIP REQUIREMENTS:", JSON.stringify(trip, null, 2));
 
@@ -99,19 +108,29 @@ export const createGenerateItineraryNode = (
 
       console.log("ITINERARY SEARCH QUERY:\n", query);
 
-      // STEP 3: Retrieve itinerary templates
+      // STEP 3: Retrieve itinerary templates when appropriate
 
-      console.log("\nSTEP 3: STARTING TEMPLATE RETRIEVAL");
+      let templates: Awaited<
+        ReturnType<typeof itineraryTemplateRetrievalService.retrieveTemplates>
+      > = [];
 
-      const retrievalStartTime = Date.now();
+      const shouldRetrieveTemplates = state.generationReason === "NORMAL";
 
-      const templates = await itineraryTemplateRetrievalService.retrieveTemplates(query, 5);
+      if (shouldRetrieveTemplates) {
+        console.log("\nSTEP 3: STARTING TEMPLATE RETRIEVAL");
 
-      console.log("TEMPLATE RETRIEVAL COMPLETED");
+        const retrievalStartTime = Date.now();
 
-      console.log("RETRIEVED TEMPLATE COUNT:", templates.length);
+        templates = await itineraryTemplateRetrievalService.retrieveTemplates(query, 5);
 
-      console.log("TEMPLATE RETRIEVAL TIME:", Date.now() - retrievalStartTime, "ms");
+        console.log("TEMPLATE RETRIEVAL COMPLETED");
+
+        console.log("RETRIEVED TEMPLATE COUNT:", templates.length);
+
+        console.log("TEMPLATE RETRIEVAL TIME:", Date.now() - retrievalStartTime, "ms");
+      } else {
+        console.log("SKIPPING TEMPLATE RETRIEVAL FOR:", state.generationReason);
+      }
 
       // STEP 4: Validate retrieved templates
 
