@@ -232,6 +232,80 @@ export const createDetectItineraryIntentNode = (itineraryIntentService: Itinerar
     if (state.itineraryRequested === true && state.confirmationStatus === "PENDING") {
       console.log("HANDLING PENDING ITINERARY CONFIRMATION");
 
+      // ------------------------------------------------------------
+      // HANDLE PENDING ITINERARY DELETION CONFIRMATION
+      // ------------------------------------------------------------
+
+      if (state.itineraryAction === "DELETE") {
+        console.log("HANDLING PENDING ITINERARY DELETION CONFIRMATION");
+
+        const deletionConfirmation = await itineraryIntentService.detectConfirmation(
+          state.userMessage,
+        );
+
+        console.log("DELETION CONFIRMATION:", deletionConfirmation);
+
+        if (deletionConfirmation === "YES") {
+          return {
+            response: "Deletion confirmed. I'll delete your saved itinerary.",
+            itineraryRequested: true,
+            itineraryAction: "DELETE",
+            confirmationStatus: "CONFIRMED",
+
+            generationReason: null,
+            pendingDurationChange: null,
+            pendingItineraryChange: null,
+            modificationFeasibility: null,
+            proposedItineraryDays: [],
+            affectedDayNumbers: [],
+            modificationClarificationRequested: false,
+            recommendationRequested: false,
+            recommendationDayNumber: null,
+            recommendedAttractions: [],
+          };
+        }
+
+        if (deletionConfirmation === "NO") {
+          return {
+            response:
+              "Okay, I won't delete your itinerary. Your saved itinerary remains unchanged.",
+            itineraryRequested: false,
+            itineraryAction: null,
+            confirmationStatus: "REJECTED",
+
+            generationReason: null,
+            pendingDurationChange: null,
+            pendingItineraryChange: null,
+            modificationFeasibility: null,
+            proposedItineraryDays: [],
+            affectedDayNumbers: [],
+            modificationClarificationRequested: false,
+            recommendationRequested: false,
+            recommendationDayNumber: null,
+            recommendedAttractions: [],
+          };
+        }
+
+        return {
+          response:
+            "Please confirm whether you want to delete your saved itinerary. Reply yes to delete it or no to keep it.",
+          itineraryRequested: true,
+          itineraryAction: "DELETE",
+          confirmationStatus: "PENDING",
+
+          generationReason: null,
+          pendingDurationChange: null,
+          pendingItineraryChange: null,
+          modificationFeasibility: null,
+          proposedItineraryDays: [],
+          affectedDayNumbers: [],
+          modificationClarificationRequested: false,
+          recommendationRequested: false,
+          recommendationDayNumber: null,
+          recommendedAttractions: [],
+        };
+      }
+
       // This is the existing YES/NO confirmation flow for creation.
       const confirmation = await itineraryIntentService.detectConfirmation(state.userMessage);
 
@@ -269,7 +343,7 @@ export const createDetectItineraryIntentNode = (itineraryIntentService: Itinerar
         console.log("USER REJECTED ITINERARY REQUEST");
 
         return {
-          response: "No problem. We can make changes to your trip requirements before proceeding.",
+          response: "No problem! Let me know whenever you'd like to continue planning your trip.",
 
           itineraryRequested: false,
           itineraryAction: null,
@@ -435,6 +509,37 @@ export const createDetectItineraryIntentNode = (itineraryIntentService: Itinerar
     const result = await itineraryIntentService.detectIntent(state.userMessage);
 
     console.log("ITINERARY INTENT RESULT:", result);
+
+    // ------------------------------------------------------------
+    // 4A. HANDLE ITINERARY DELETION REQUEST
+    // ------------------------------------------------------------
+
+    if (result.itineraryRequested && result.itineraryAction === "DELETE") {
+      console.log("ITINERARY DELETION REQUEST DETECTED");
+
+      return {
+        response:
+          "Are you sure you want to delete your saved itinerary? This action cannot be undone.",
+
+        itineraryRequested: true,
+        itineraryAction: "DELETE",
+        confirmationStatus: "PENDING",
+
+        generationReason: null,
+        pendingDurationChange: null,
+
+        pendingItineraryChange: null,
+        modificationFeasibility: null,
+        proposedItineraryDays: [],
+        affectedDayNumbers: [],
+
+        modificationClarificationRequested: false,
+
+        recommendationRequested: false,
+        recommendationDayNumber: null,
+        recommendedAttractions: [],
+      };
+    }
 
     // ------------------------------------------------------------
     // 4A. HANDLE ITINERARY MODIFICATION

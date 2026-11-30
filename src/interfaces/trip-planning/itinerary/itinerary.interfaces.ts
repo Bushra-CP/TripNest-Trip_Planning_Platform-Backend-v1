@@ -1,5 +1,5 @@
 // Itinerary action types
-export type ItineraryAction = "CREATE" | "MODIFY" | null;
+export type ItineraryAction = "CREATE" | "MODIFY" | "DELETE" | null;
 
 export type ConfirmationStatus = "PENDING" | "CONFIRMED" | "REJECTED" | null;
 

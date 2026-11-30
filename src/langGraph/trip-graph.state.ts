@@ -222,7 +222,7 @@ export const tripGraphStateSchema = {
 
   itineraryRequested: z.boolean().default(false),
 
-  itineraryAction: z.enum(["CREATE", "MODIFY"]).nullable().default(null),
+  itineraryAction: z.enum(["CREATE", "MODIFY", "DELETE"]).nullable().default(null),
 
   confirmationStatus: z.enum(["PENDING", "CONFIRMED", "REJECTED"]).nullable().default(null),
 

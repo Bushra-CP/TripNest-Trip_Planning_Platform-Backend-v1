@@ -87,7 +87,18 @@ export const itineraryGenerationDecision = (state: TripGraphState) => {
     return "end";
   }
 
-  // 6. New modification request.
+  // 6. Confirmed itinerary deletion.
+  if (
+    state.itineraryRequested &&
+    state.itineraryAction === "DELETE" &&
+    state.confirmationStatus === "CONFIRMED"
+  ) {
+    console.log("ROUTING TO: deleteItinerary");
+
+    return "deleteItinerary";
+  }
+
+  // 7. New modification request.
   if (
     state.itineraryRequested &&
     state.itineraryAction === "MODIFY" &&
@@ -100,21 +111,21 @@ export const itineraryGenerationDecision = (state: TripGraphState) => {
     return "validateItineraryModification";
   }
 
-  // 7. Awaiting confirmation.
+  // 8. Awaiting confirmation.
   if (state.itineraryRequested && state.confirmationStatus === "PENDING") {
     console.log("ROUTING TO: END (awaiting confirmation)");
 
     return "end";
   }
 
-  // 8. Rejected request.
+  // 9. Rejected request.
   if (state.confirmationStatus === "REJECTED") {
     console.log("ROUTING TO: END (request rejected)");
 
     return "end";
   }
 
-  // 9. Normal trip-planning conversation.
+  // 10. Normal trip-planning conversation.
   console.log("ROUTING TO: continuePlanning");
 
   return "continuePlanning";
