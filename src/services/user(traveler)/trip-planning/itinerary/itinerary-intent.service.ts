@@ -16,9 +16,12 @@ export interface ModificationConfirmationResult {
   updatedRequest: string | null;
 }
 
+export type ItineraryGenerationReason = "NORMAL" | "REGENERATE" | "DURATION_CHANGE" | null;
+
 export interface ItineraryIntentResult {
   itineraryRequested: boolean;
   itineraryAction: ItineraryAction;
+  generationReason: ItineraryGenerationReason;
 }
 
 export interface AttractionRecommendationIntent {
@@ -29,6 +32,11 @@ export interface AttractionRecommendationIntent {
 export interface RecommendedAttraction {
   name: string;
   reason: string;
+}
+
+export interface DurationChangeExtractionResult {
+  newTotalDays: number | null;
+  message: string;
 }
 
 @injectable()
@@ -54,62 +62,79 @@ export class ItineraryIntentService {
    */
   async detectIntent(userMessage: string): Promise<ItineraryIntentResult> {
     const prompt = `
-You are an intent classification system for a travel planning application.
+You are an intent classification system for TripNest, an AI travel planning application.
 
 Determine whether the user's message explicitly requests an itinerary action.
 
-Possible actions:
+Classify the message into one of the following:
 
-1. CREATE
-   The user wants to create, generate, prepare, build, or receive a new
-   day-wise travel itinerary.
-
-2. MODIFY
-   The user wants to change, update, edit, remove, add, replace, or reorder
-   something in an existing itinerary.
-
-3. NONE
-   The user is asking for general travel information, providing trip details,
-   answering a planning question, confirming a pending request, or discussing
-   travel without explicitly requesting itinerary creation or modification.
+1. NORMAL_CREATE
+The user wants to create a new itinerary for a trip.
 
 Examples:
+- "Create an itinerary for my trip."
+- "Plan my trip day by day."
+- "Give me a 3-day itinerary for Wayanad."
 
-User: "Create an itinerary for my trip"
-Result: CREATE
+2. REGENERATE
+The user already has an itinerary and wants a completely new itinerary
+because they dislike the existing one or want a different plan.
 
-User: "Can you plan my trip day by day?"
-Result: CREATE
+Examples:
+- "Generate another itinerary."
+- "I don't like this itinerary. Give me a different one."
+- "Regenerate the itinerary."
+- "Give me a completely new plan."
+- "I want a different itinerary."
+- "Start over and create a new itinerary."
 
-User: "Give me a 3 day plan for Wayanad"
-Result: CREATE
+3. DURATION_CHANGE
+The user wants to change the total duration of their existing trip.
 
-User: "What can I visit in Wayanad?"
-Result: NONE
+Examples:
+- "Make it a 5-day trip instead."
+- "Extend my trip to 7 days."
+- "Add two more days to my trip."
+- "Reduce my trip to 3 days."
+- "I want to stay one more day."
 
-User: "Remove Edakkal Caves from day 2"
-Result: MODIFY
+4. MODIFY
+The user wants to change individual attractions or activities in an existing itinerary.
 
-User: "Add Soochipara Falls to my itinerary"
-Result: MODIFY
+Examples:
+- "Remove Edakkal Caves from Day 2."
+- "Add Soochipara Falls to my itinerary."
+- "Move the attraction to Day 3."
 
-User: "Yes, please generate it"
-Result: NONE
+5. NONE
+The user is asking general travel questions, providing trip details,
+answering a planning question, or confirming/rejecting a pending request.
 
-User: "Sure, go ahead"
-Result: NONE
+Examples:
+- "What can I visit in Wayanad?"
+- "Yes, please generate it."
+- "Sure, go ahead."
+- "What is the distance between Wayanad and Palakkad?"
 
-Important:
-- Do not infer an itinerary request merely because the conversation concerns travel.
-- A confirmation or rejection of a pending request is not a new itinerary request.
-- Return only valid JSON.
+IMPORTANT RULES:
+
+- Regeneration means creating a completely new itinerary.
+- Regeneration does NOT mean modifying individual attractions.
+- Duration change means changing the total number of trip days.
+- A duration change should be classified as DURATION_CHANGE even if
+  the user also requests a fresh itinerary.
+- A request to add, remove, replace, or move individual attractions
+  is MODIFY.
+- Confirmation or rejection of a pending request is NONE.
+- Do not infer an itinerary request merely because the conversation
+  concerns travel.
+- Return valid JSON only.
 - Do not include explanations or markdown.
 
 Required JSON format:
 
 {
-  "itineraryRequested": true | false,
-  "itineraryAction": "CREATE" | "MODIFY" | null
+  "intent": "NORMAL_CREATE" | "REGENERATE" | "DURATION_CHANGE" | "MODIFY" | "NONE"
 }
 
 User message:
@@ -134,7 +159,49 @@ ${JSON.stringify(userMessage)}
 
       const parsed: unknown = JSON.parse(text);
 
-      return this._validateResult(parsed);
+      const schema = z.object({
+        intent: z.enum(["NORMAL_CREATE", "REGENERATE", "DURATION_CHANGE", "MODIFY", "NONE"]),
+      });
+
+      const result = schema.safeParse(parsed);
+
+      if (!result.success) {
+        console.error("Invalid itinerary intent response:", result.error.message);
+        return this._emptyResult();
+      }
+
+      switch (result.data.intent) {
+        case "NORMAL_CREATE":
+          return {
+            itineraryRequested: true,
+            itineraryAction: "CREATE",
+            generationReason: "NORMAL",
+          };
+
+        case "REGENERATE":
+          return {
+            itineraryRequested: true,
+            itineraryAction: "CREATE",
+            generationReason: "REGENERATE",
+          };
+
+        case "DURATION_CHANGE":
+          return {
+            itineraryRequested: true,
+            itineraryAction: "CREATE",
+            generationReason: "DURATION_CHANGE",
+          };
+
+        case "MODIFY":
+          return {
+            itineraryRequested: true,
+            itineraryAction: "MODIFY",
+            generationReason: null,
+          };
+
+        default:
+          return this._emptyResult();
+      }
     } catch (error) {
       console.error("Failed to detect itinerary intent:", error);
 
@@ -440,13 +507,6 @@ ${JSON.stringify(userMessage)}
     }
   }
 
-  /**
-   * extractModification
-   *
-   * @param {string} userMessage
-   * @return {*}  {(Promise<PendingItineraryChange | null>)}
-   * @memberof ItineraryIntentService
-   */
   /**
    * Extract itinerary modifications using the user's message
    * and previously recommended attractions.
@@ -1079,6 +1139,106 @@ Return JSON only without Markdown or explanations.
     };
   }
 
+  async extractDurationChange(
+    userMessage: string,
+    currentTotalDays: number,
+  ): Promise<DurationChangeExtractionResult> {
+    const prompt = `
+You are a trip duration change extractor for TripNest, an AI travel planning application.
+
+The user has an existing travel itinerary and wants to change the total duration of the trip.
+
+Your task is to understand the user's request and determine the NEW TOTAL NUMBER OF DAYS for the trip.
+
+CURRENT TRIP DURATION:
+${currentTotalDays} days
+
+USER MESSAGE:
+${JSON.stringify(userMessage)}
+
+RULES:
+
+1. Extract the final total number of days the user wants.
+
+2. The user may express the desired duration directly:
+   - "Make it a 5-day trip" -> 5
+   - "Extend my trip to 7 days" -> 7
+   - "Reduce it to 3 days" -> 3
+
+3. The user may express a relative change:
+   - "Add 2 more days" -> current duration + 2
+   - "Extend it by 3 days" -> current duration + 3
+   - "Remove 1 day" -> current duration - 1
+   - "Make it one day shorter" -> current duration - 1
+
+4. Use the current trip duration to calculate relative changes.
+
+5. Do not confuse a number of days to ADD or REMOVE with the final trip duration.
+
+6. If the user does not clearly request a trip duration change, return null.
+
+7. The new duration must be a positive integer.
+
+8. Do not invent a duration.
+
+9. Return JSON only.
+
+REQUIRED JSON:
+
+{
+  "newTotalDays": number | null,
+  "message": "Short explanation"
+}
+`;
+
+    try {
+      const response = await this._ai.models.generateContent({
+        model: this._model,
+        contents: prompt,
+        config: {
+          temperature: 0,
+          responseMimeType: "application/json",
+        },
+      });
+
+      const text = response.text?.trim();
+
+      if (!text) {
+        return {
+          newTotalDays: null,
+          message: "Unable to determine the requested trip duration.",
+        };
+      }
+
+      const parsed: unknown = JSON.parse(text);
+
+      const schema = z.object({
+        newTotalDays: z.number().int().positive().nullable(),
+        message: z.string(),
+      });
+
+      const result = schema.safeParse(parsed);
+
+      if (!result.success) {
+        console.error("Invalid duration extraction response:", result.error.message);
+
+        return {
+          newTotalDays: null,
+          message: "Unable to determine the requested trip duration.",
+        };
+      }
+
+      return result.data;
+    } catch (error) {
+      console.error("Failed to extract trip duration change:", error);
+
+      return {
+        newTotalDays: null,
+        message: "Unable to determine the requested trip duration.",
+      };
+    }
+  }
+
   /**
    * Validate the LLM's itinerary intent result.
    *
@@ -1111,9 +1271,19 @@ Return JSON only without Markdown or explanations.
       return this._emptyResult();
     }
 
+    if (
+      parsed.generationReason !== "NORMAL" &&
+      parsed.generationReason !== "REGENERATE" &&
+      parsed.generationReason !== "DURATION_CHANGE" &&
+      parsed.generationReason !== null
+    ) {
+      return this._emptyResult();
+    }
+
     return {
       itineraryRequested: true,
       itineraryAction: parsed.itineraryAction,
+      generationReason: parsed.generationReason ?? null,
     };
   }
 
@@ -1128,6 +1298,7 @@ Return JSON only without Markdown or explanations.
     return {
       itineraryRequested: false,
       itineraryAction: null,
+      generationReason: null,
     };
   }
 }

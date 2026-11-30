@@ -42,7 +42,13 @@ export class ItineraryService implements IItineraryService {
     const existingItinerary = await this._itineraryRepository.findByTripId(tripId);
 
     if (existingItinerary) {
-      return existingItinerary;
+      return this.updateItinerary({
+        tripId,
+        threadId,
+        title,
+        days,
+        requirements,
+      });
     }
 
     return this._itineraryRepository.create({
@@ -94,7 +100,7 @@ export class ItineraryService implements IItineraryService {
    * @memberof ItineraryService
    */
   public async updateItinerary(payload: UpdateItineraryPayload): Promise<IItinerary> {
-    const { tripId, threadId, title, days } = payload;
+    const { tripId, threadId, title, days, requirements } = payload;
 
     await this.validateTrip(tripId, threadId);
 
@@ -114,6 +120,34 @@ export class ItineraryService implements IItineraryService {
 
     if (days !== undefined) {
       updateData.days = days;
+    }
+
+    if (requirements) {
+      updateData.source = requirements.source ?? "";
+
+      updateData.destinations = requirements.destinations.map((destination) => destination.name);
+
+      updateData.totalDays = requirements.totalDays ?? days?.length ?? existingItinerary.totalDays;
+
+      updateData.numberOfTravelers = requirements.numberOfTravelers ?? 1;
+
+      updateData.travelMode = requirements.travelMode ?? "unspecified";
+
+      updateData.tripType = requirements.tripType ?? "unspecified";
+
+      updateData.preferences = requirements.preferences;
+
+      updateData.mustVisitPlaces = requirements.mustVisitPlaces;
+
+      updateData.preferredActivities = requirements.preferredActivities;
+
+      updateData.excludedPlaces = requirements.excludedPlaces;
+
+      updateData.excludedActivityTypes = requirements.excludedActivityTypes;
+
+      updateData.budget = requirements.budget;
+
+      updateData.startDate = requirements.startDate;
     }
 
     console.log(
