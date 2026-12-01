@@ -4,6 +4,7 @@ import { KnowledgeMetadataFieldOrNull } from "@/services/user(traveler)/trip-pla
 import { Types } from "mongoose";
 
 export interface KnowledgeChunkSearchResult {
+  id: string; // Unique ID of the individual chunk
   documentId: string;
   content: string;
   destination: string | null;
@@ -13,8 +14,17 @@ export interface KnowledgeChunkSearchResult {
 }
 
 export interface IKnowledgeChunkRepository extends IBaseRepository<IKnowledgeChunk> {
+  //Dense search using vector embeddings.
   searchSimilarChunks(
     queryEmbedding: number[],
+    destination: string | null,
+    metadataField: KnowledgeMetadataFieldOrNull,
+    limit?: number,
+  ): Promise<KnowledgeChunkSearchResult[]>;
+
+  //Sparse search using text-based search.
+  searchSparseChunks(
+    query: string,
     destination: string | null,
     metadataField: KnowledgeMetadataFieldOrNull,
     limit?: number,

@@ -17,7 +17,7 @@ export const createRetrieveKnowledgeNode = (
     // console.log("Knowledge destination:", state.currentKnowledgeDestination);
 
     //Search the knowledge base using the user's current message.
-    const results = await knowledgeVectorSearchService.search(
+    const results = await knowledgeVectorSearchService.searchHybrid(
       state.userMessage,
       state.currentKnowledgeDestination,
       metadataField,

@@ -20,11 +20,12 @@ export class KnowledgeChunkRepository
     super(KnowledgeChunkModel);
   }
 
+  // Dense search using vector embeddings.
   public async searchSimilarChunks(
     queryEmbedding: number[],
     destination: string | null,
     metadataField: KnowledgeMetadataFieldOrNull,
-    limit = 5,
+    limit: number = 5,
   ): Promise<KnowledgeChunkSearchResult[]> {
     const candidateLimit = Math.max(limit * 10, 50);
 
@@ -68,7 +69,7 @@ export class KnowledgeChunkRepository
 
     pipeline.push({
       $project: {
-        _id: 0,
+        id: { $toString: "$_id" },
         documentId: 1,
         content: 1,
         destination: 1,
@@ -83,6 +84,77 @@ export class KnowledgeChunkRepository
     const results = await this.model.aggregate<KnowledgeChunkSearchResult>(pipeline);
 
     return results.slice(0, limit);
+  }
+
+  // Sparse search using text-based search.
+  public async searchSparseChunks(
+    query: string,
+    destination: string | null,
+    metadataField: KnowledgeMetadataFieldOrNull,
+    limit = 5,
+  ): Promise<KnowledgeChunkSearchResult[]> {
+    const pipeline: PipelineStage[] = [
+      {
+        $search: {
+          index: "TripNest-knowledge_chunks_sparse_index",
+          text: {
+            query,
+            path: "content",
+          },
+        },
+      },
+      {
+        $match: {
+          isRetrievable: true,
+        },
+      },
+    ];
+
+    // Filter destination after Search.
+    if (destination) {
+      pipeline.push({
+        $match: {
+          destination: {
+            $regex: destination,
+            $options: "i",
+          },
+        },
+      });
+    }
+
+    // Filter using the selected metadata field.
+    if (metadataField) {
+      pipeline.push({
+        $match: {
+          [`${metadataField}.0`]: {
+            $exists: true,
+          },
+        },
+      });
+    }
+
+    pipeline.push(
+      {
+        $limit: limit,
+      },
+      {
+        $project: {
+          id: { $toString: "$_id" },
+          documentId: 1,
+          content: 1,
+          destination: 1,
+          places: 1,
+          category: 1,
+          score: {
+            $meta: "searchScore",
+          },
+        },
+      },
+    );
+
+    const results = await this.model.aggregate<KnowledgeChunkSearchResult>(pipeline);
+
+    return results;
   }
 
   public async findChunksByDocument(documentId: Types.ObjectId): Promise<IKnowledgeChunk[]> {
