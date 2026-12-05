@@ -14,6 +14,7 @@ export interface TripRequirements {
   numberOfTravelers: number | null;
   budget: number | null;
   travelMode: string | null; // Car, bike, bus, train, flight, etc.
+  travelType: "PUBLIC" | "PRIVATE" | null;
   tripType: string | null; // Solo, couple, family, friends, etc.
 
   // Information that doesn't fit the fixed fields.

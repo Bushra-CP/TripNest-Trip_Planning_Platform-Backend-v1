@@ -84,10 +84,20 @@ export const TYPES = {
   MemberController: Symbol.for("MemberController"),
   TripVehicleService: Symbol.for("TripVehicleService"),
   TripVehicleController: Symbol.for("TripVehicleController"),
+
+  /* ==============================
+   * TRIP COST
+   * ============================== */
   FuelPriceService: Symbol.for("FuelPriceService"),
   TripCostService: Symbol.for("TripCostService"),
   EVChargingPriceService: Symbol.for("EVChargingPriceService"),
   TripCostController: Symbol.for("TripCostController"),
+  YaanmitraService: Symbol.for("YaanmitraService"),
+  PublicTransportService: Symbol.for("PublicTransportService"),
+  PublicTransportController: Symbol.for("PublicTransportController"),
+  TripExpenseRepository: Symbol.for("TripExpenseRepository"),
+  TripExpenseService: Symbol.for("TripExpenseService"),
+  TripExpenseController: Symbol.for("TripExpenseController"),
 
   /* ==============================
    * SOCKET

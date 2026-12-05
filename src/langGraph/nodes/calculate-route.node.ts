@@ -6,21 +6,30 @@ export const createCalculateRouteNode = (routePlanningService: RoutePlanningServ
   return async (state: TripGraphState): Promise<Partial<TripGraphState>> => {
     const { source, destinations, travelMode } = state.tripRequirements;
 
-    //route cannot be calculated without a source and at least one destination.
+    // Route cannot be calculated without a source and destination.
     if (!source || destinations.length === 0) {
       return {
         route: null,
       };
     }
 
-    const route = await routePlanningService.calculateRoute({
-      source,
-      destinations: destinations.map((destination) => destination.name),
-      travelMode,
-    });
+    try {
+      const route = await routePlanningService.calculateRoute({
+        source,
+        destinations: destinations.map((destination) => destination.name),
+        travelMode,
+      });
 
-    return {
-      route,
-    };
+      return {
+        route,
+      };
+    } catch (error) {
+      console.error("Route calculation failed:", error);
+
+      // Allow the conversation to continue even if route calculation fails.
+      return {
+        route: null,
+      };
+    }
   };
 };

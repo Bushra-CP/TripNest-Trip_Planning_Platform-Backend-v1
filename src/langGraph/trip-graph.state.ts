@@ -123,6 +123,7 @@ export const tripRequirementsSchema = z.object({
   numberOfTravelers: z.number().nullable(),
   budget: z.number().nullable(),
   travelMode: z.string().nullable(),
+  travelType: z.enum(["PUBLIC", "PRIVATE"]).nullable(),
   tripType: z.string().nullable(),
 
   preferences: z.array(z.string()),
@@ -162,6 +163,7 @@ const emptyTripRequirements = {
   numberOfTravelers: null,
   budget: null,
   travelMode: null,
+  travelType: null,
   tripType: null,
   preferences: [],
   mustVisitPlaces: [],

@@ -1,8 +1,10 @@
 import { AIPlanningController } from "@/controller/user(traveler)/ai-planning.controller";
 import { MemberController } from "@/controller/user(traveler)/member.controller";
 import { MessageController } from "@/controller/user(traveler)/message.controller";
+import { PublicTransportController } from "@/controller/user(traveler)/public-transport.controller";
 import { RoomController } from "@/controller/user(traveler)/room.controller";
 import { TripCostController } from "@/controller/user(traveler)/trip-cost.controller";
+import { TripExpenseController } from "@/controller/user(traveler)/trip-expense.controller";
 import { TripVehicleController } from "@/controller/user(traveler)/trip-vehicle.controller";
 import { TripController } from "@/controller/user(traveler)/trip.controller";
 import { VehicleController } from "@/controller/user(traveler)/vehicle.controller";
@@ -52,6 +54,12 @@ export class TripPlanningRoutes {
 
     @inject(TYPES.TripCostController)
     private readonly _tripCostController: TripCostController,
+
+    @inject(TYPES.PublicTransportController)
+    private readonly _publicTransportController: PublicTransportController,
+
+    @inject(TYPES.TripExpenseController)
+    private readonly _tripExpenseController: TripExpenseController,
   ) {
     this.router = Router();
 
@@ -246,6 +254,45 @@ export class TripPlanningRoutes {
       // this._authenticateMiddleware.authenticate,
       // this._authorizeMiddleware.authorize(UserRole.TRAVELER),
       this._tripCostController.getTripVehicleCosts.bind(this._tripCostController),
+    );
+
+    // Public transportation options
+    this.router.get(
+      "/trips/:tripId/public-transport",
+      this._publicTransportController.getPublicTransportOptions.bind(
+        this._publicTransportController,
+      ),
+    );
+
+    // Trip Expense routes
+    this.router.post(
+      "/trip-expenses",
+      this._authenticateMiddleware.optionalAuthenticate,
+      this._tripExpenseController.addExpense.bind(this._tripExpenseController),
+    );
+
+    this.router.get(
+      "/trip-expenses/:tripId",
+      this._authenticateMiddleware.optionalAuthenticate,
+      this._tripExpenseController.getExpensesByTripId.bind(this._tripExpenseController),
+    );
+
+    this.router.get(
+      "/trip-expenses/:tripId/category/:category",
+      this._authenticateMiddleware.optionalAuthenticate,
+      this._tripExpenseController.getExpensesByCategory.bind(this._tripExpenseController),
+    );
+
+    this.router.patch(
+      "/trip-expenses/:expenseId",
+      this._authenticateMiddleware.optionalAuthenticate,
+      this._tripExpenseController.updateExpense.bind(this._tripExpenseController),
+    );
+
+    this.router.delete(
+      "/trip-expenses/:expenseId",
+      this._authenticateMiddleware.optionalAuthenticate,
+      this._tripExpenseController.deleteExpense.bind(this._tripExpenseController),
     );
   }
 }

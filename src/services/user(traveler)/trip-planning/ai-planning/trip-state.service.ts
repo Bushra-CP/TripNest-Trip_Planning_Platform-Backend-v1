@@ -17,6 +17,7 @@ export class TripStateService {
       numberOfTravelers: null,
       budget: null,
       travelMode: null,
+      travelType: null,
       tripType: null,
       preferences: [],
       mustVisitPlaces: [],
@@ -56,7 +57,17 @@ export class TripStateService {
 
       budget: newRequirements.budget ?? currentState.budget,
 
+      // Update the travel mode if the user provides a new one.
       travelMode: newRequirements.travelMode ?? currentState.travelMode,
+
+      // If the travel mode changes, don't carry over the previous travel type.
+      // If the mode remains the same, preserve the previous type when the
+      // latest extraction doesn't provide a new one.
+      travelType:
+        newRequirements.travelMode &&
+        newRequirements.travelMode.toLowerCase() !== currentState.travelMode?.toLowerCase()
+          ? newRequirements.travelType
+          : (newRequirements.travelType ?? currentState.travelType),
 
       tripType: newRequirements.tripType ?? currentState.tripType,
 

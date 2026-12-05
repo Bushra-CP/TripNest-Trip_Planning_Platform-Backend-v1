@@ -19,6 +19,8 @@ export interface ITripRequirements extends Document {
 
   travelMode: TripRequirements["travelMode"];
 
+  travelType: TripRequirements["travelType"];
+
   tripType: TripRequirements["tripType"];
 
   preferences: TripRequirements["preferences"];

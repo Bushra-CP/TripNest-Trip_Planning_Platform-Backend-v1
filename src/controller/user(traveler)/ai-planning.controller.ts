@@ -52,6 +52,7 @@ export class AIPlanningController {
         canGenerateDraft: result.canGenerateDraft,
         routeChanged: result.routeChanged,
         route: result.route,
+        publicTransport: result.publicTransport,
         ragSources: result.ragSources,
         generatedItinerary: result.generatedItinerary,
       });
