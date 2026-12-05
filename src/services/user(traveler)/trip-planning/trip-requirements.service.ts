@@ -61,6 +61,8 @@ export class TripRequirementsService implements ITripRequirementsService {
 
         travelMode: requirements.travelMode,
 
+        travelType: requirements.travelType,
+
         tripType: requirements.tripType,
 
         preferences: requirements.preferences,
@@ -103,6 +105,8 @@ export class TripRequirementsService implements ITripRequirementsService {
       budget: requirements.budget,
 
       travelMode: requirements.travelMode,
+
+      travelType: requirements.travelType,
 
       tripType: requirements.tripType,
 

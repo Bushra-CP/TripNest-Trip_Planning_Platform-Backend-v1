@@ -42,6 +42,9 @@ export enum SuccessMessages {
   VEHICLE_FINALIZED = "Vehicle finalized successfully",
   VEHICLE_UNFINALIZED = "Vehicle unfinalized",
   TRIP_VEHICLE_COSTS_FETCHED = "Trip vehicle costs fetched successfully",
+  PUBLIC_TRANSPORT_OPTIONS_FETCHED = "Public transport options fetched successfully",
+  FUEL_PRICE_FETCHED = "Fuel price fetched successfully",
+  EV_CHARGING_PRICE_FETCHED = "EV charging price fetched successfully",
 }
 
 export enum ErrorMessages {
@@ -117,6 +120,8 @@ export enum ErrorMessages {
   ITINERARY_ALREADY_EXISTS = "Itinerary already exists",
   ITINERARY_NOT_FOUND = "Itinerary not found",
   FAILED_TO_UPDATE_ITINERARY = "Failed to update itinerary",
+  YAANMITRA_API_ERROR = "Unable to retrieve public transport options.",
+  YAANMITRA_SERVICE_UNAVAILABLE = "Public transport service is currently unavailable.",
 }
 
 export enum ValidationMessages {

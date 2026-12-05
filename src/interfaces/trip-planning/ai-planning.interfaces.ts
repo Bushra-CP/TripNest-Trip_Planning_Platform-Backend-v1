@@ -1,3 +1,4 @@
+import { IPublicTransportResponse } from "@/dtos/user(traveler)/travel-planning/fuel-cost/public-transport.dto";
 import { IItineraryDay } from "../IModel/trip-planning/itinerary.model.interfaces";
 import { RoutePlanningResult } from "./route.interfaces";
 import { TripRequirements } from "./trip.interfaces";
@@ -22,6 +23,8 @@ export interface AIChatResult {
 
   // Route information generated from the current trip state.
   route: RoutePlanningResult | null;
+
+  publicTransport: IPublicTransportResponse | null;
 
   // Sources used to generate the AI response.
   ragSources: RagSource[];

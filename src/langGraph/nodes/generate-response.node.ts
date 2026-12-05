@@ -20,6 +20,12 @@ export const createGenerateResponseNode = () => {
     const nextMissingField =
       state.missingFields.find((field) => field !== "startDate" && field !== "budget") ?? null;
 
+    // Ask the user to clarify the bus service when the mode is bus
+    // but the user has not yet selected PUBLIC or PRIVATE.
+    const needsBusTypeClarification =
+      state.tripRequirements.travelMode?.toLowerCase() === "bus" &&
+      state.tripRequirements.travelType === null;
+
     /*
      * Convert retrieved knowledge into a simple text
      * format that the LLM can understand.
@@ -232,6 +238,41 @@ E. Do both at the same time.
 
 F. Ask a general conversational question related
    to their trip.
+
+
+==================================================
+BUS TYPE CLARIFICATION
+==================================================
+
+BUS TYPE CLARIFICATION REQUIRED:
+${needsBusTypeClarification ? "YES" : "NO"}
+
+If BUS TYPE CLARIFICATION REQUIRED is YES:
+
+1. The user has selected bus as their travel mode but has not
+   specified whether they prefer a public bus service or a
+   privately hired bus.
+
+2. Ask this question clearly:
+   "Do you prefer a public bus or a privately hired bus?"
+
+3. Do not assume the user's preference.
+
+4. Do not ask another trip-planning question in the same response.
+
+5. Do not ask this question again after travelType becomes
+   PUBLIC or PRIVATE.
+
+6. If the latest user message is a short reply such as "Public"
+   or "Private", acknowledge the selected preference and continue
+   normal trip planning. Do not repeat the clarification question.
+
+7. Do not claim that public transport options have been retrieved.
+   Retrieving those options is handled separately after the user's
+   public transport preference has been confirmed.
+
+This clarification takes priority over normal trip-planning
+follow-up questions and itinerary information collection.
 
 
 ==================================================

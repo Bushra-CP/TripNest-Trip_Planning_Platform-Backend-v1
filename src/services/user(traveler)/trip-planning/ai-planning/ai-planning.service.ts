@@ -3,18 +3,30 @@ import { Types } from "mongoose";
 import { randomUUID } from "node:crypto";
 
 import { TYPES } from "@/di/types";
+
 import type { AIChatResult } from "@/interfaces/trip-planning/ai-planning.interfaces";
 import type { ChatMessage } from "@/interfaces/trip-planning/ai-planning.interfaces";
+
 import { TripGraphService } from "./graph/trip-graph.service";
 import { UUIDUtil } from "@/shared/utils/uuid.util";
+
 import type { ITripRepository } from "@/interfaces/IRepository/user(traveler)/trip-planning/trip.repository.interface";
+
+import type { ITripRequirementsRepository } from "@/interfaces/IRepository/user(traveler)/trip-planning/trip-requirements.repository.interface";
+
 import { TripRequirementsService } from "../trip-requirements.service";
 import { TripRouteService } from "../trip-route.service";
+
 import { AppError } from "@/shared/errors/app.error";
 import { STATUS_CODES } from "@/enums/status.codes.enum";
 import { ErrorMessages } from "@/enums/messages.enum";
+
 import { ItineraryService } from "../itinerary/itinerary.service";
+
 import type { IItineraryIngestionQueue } from "@/interfaces/IQueue/itinerary-ingestion-job.interfaces";
+import { PublicTransportService } from "../trip-cost/public-transport/public-transport.service";
+import { TripRequirements } from "@/interfaces/trip-planning/trip.interfaces";
+import { IPublicTransportResponse } from "@/dtos/user(traveler)/travel-planning/fuel-cost/public-transport.dto";
 
 @injectable()
 export class AIPlanningService {
@@ -31,6 +43,9 @@ export class AIPlanningService {
     @inject(TYPES.TripRequirementsService)
     private readonly _tripRequirementsService: TripRequirementsService,
 
+    @inject(TYPES.TripRequirementsRepository)
+    private readonly _tripRequirementsRepository: ITripRequirementsRepository,
+
     @inject(TYPES.TripRouteService)
     private readonly _tripRouteService: TripRouteService,
 
@@ -39,6 +54,9 @@ export class AIPlanningService {
 
     @inject(TYPES.ItineraryIngestionQueue)
     private readonly _itineraryIngestionQueue: IItineraryIngestionQueue,
+
+    @inject(TYPES.PublicTransportService)
+    private readonly _publicTransportService: PublicTransportService,
   ) {}
 
   public async generateResponse(
@@ -80,14 +98,20 @@ export class AIPlanningService {
       }
     }
 
+    // Retrieve the previously saved requirements before processing the new message.
+    const previousRequirements = await this._tripRequirementsRepository.findByTripId(
+      trip._id.toString(),
+    );
+
+    // Process the user's message through the trip planning graph.
     const result = await this._tripGraphService.processMessage(
       userMessage,
       currentThreadId,
       trip._id.toString(),
     );
 
+    console.info("PREVIOUS TRIP REQUIREMENTS:", previousRequirements);
     console.info("TRIP STATE:", JSON.stringify(result.tripRequirements, null, 2));
-
     console.info("TITLE:", result.title);
 
     // Update the trip title when the graph provides one.
@@ -103,6 +127,29 @@ export class AIPlanningService {
       requirements: result.tripRequirements,
     });
 
+    // Fetch public transport options only when relevant requirements change.
+    let publicTransportOptions: IPublicTransportResponse | null = null;
+
+    if (this.shouldFetchPublicTransport(previousRequirements, result.tripRequirements)) {
+      try {
+        console.log("[Public Transport] Fetching updated transport options...");
+
+        publicTransportOptions = await this._publicTransportService.getPublicTransportOptions(
+          trip._id.toString(),
+        );
+
+        console.log(
+          "[Public Transport] RESPONSE:",
+          JSON.stringify(publicTransportOptions, null, 2),
+        );
+
+        console.log("[Public Transport] Options fetched successfully.");
+      } catch (error) {
+        // A Yaanmitra failure should not interrupt normal trip planning.
+        console.error("[Public Transport] Failed to fetch options:", error);
+      }
+    }
+
     // Persist the route only when the graph provides one.
     if (result.route) {
       await this._tripRouteService.saveRoute({
@@ -112,10 +159,10 @@ export class AIPlanningService {
     }
 
     let reply = result.response;
+
     const conversationHistory: ChatMessage[] = [...(result.conversationHistory ?? [])];
 
     console.log("result.itineraryGeneratedNow:", result.itineraryGeneratedNow);
-
     console.log("result.generatedItinerary:", result.generatedItinerary);
 
     /*
@@ -216,6 +263,7 @@ export class AIPlanningService {
       canGenerateDraft: result.canGenerateDraft,
       routeChanged: result.routeChanged,
       route: result.route,
+      publicTransport: publicTransportOptions,
       ragSources: result.ragSources,
       conversationHistory,
       threadId: currentThreadId,
@@ -256,6 +304,7 @@ export class AIPlanningService {
       canGenerateDraft: state.canGenerateDraft,
       routeChanged: state.routeChanged,
       route: state.route,
+      publicTransport: null,
       ragSources: state.ragSources ?? [],
       conversationHistory: state.conversationHistory ?? [],
       threadId,
@@ -267,5 +316,76 @@ export class AIPlanningService {
           }
         : null,
     };
+  }
+
+  private shouldFetchPublicTransport(
+    previous: TripRequirements | null,
+    current: TripRequirements,
+  ): boolean {
+    const currentMode = current.travelMode?.toLowerCase();
+
+    const isPublicTransport =
+      currentMode === "train" ||
+      currentMode === "flight" ||
+      (currentMode === "bus" && current.travelType === "PUBLIC");
+
+    if (!isPublicTransport) {
+      return false;
+    }
+
+    // No previous requirements means this is a new selection.
+    if (!previous) {
+      return true;
+    }
+
+    const previousMode = previous.travelMode?.toLowerCase();
+
+    const wasPreviouslyEligible =
+      previousMode === "train" ||
+      previousMode === "flight" ||
+      (previousMode === "bus" && previous.travelType === "PUBLIC");
+
+    // Previously selected transport was not eligible.
+    if (!wasPreviouslyEligible) {
+      return true;
+    }
+
+    // Check whether the number of travellers changed.
+    if (previous.numberOfTravelers !== current.numberOfTravelers) {
+      return true;
+    }
+
+    // Check whether transport mode changed.
+    if (previousMode !== currentMode) {
+      return true;
+    }
+
+    // Check whether the bus type changed.
+    if (currentMode === "bus" && previous.travelType !== current.travelType) {
+      return true;
+    }
+
+    // Check whether source changed.
+    if (previous.source !== current.source) {
+      return true;
+    }
+
+    // Check whether destinations changed.
+    const previousDestinations = previous.destinations.map((stop) =>
+      stop.name.trim().toLowerCase(),
+    );
+
+    const currentDestinations = current.destinations.map((stop) => stop.name.trim().toLowerCase());
+
+    if (JSON.stringify(previousDestinations) !== JSON.stringify(currentDestinations)) {
+      return true;
+    }
+
+    // Check whether travel date changed.
+    if (previous.startDate !== current.startDate) {
+      return true;
+    }
+
+    return false;
   }
 }

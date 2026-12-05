@@ -150,29 +150,36 @@ Extract the following information:
    Preferred transportation such as car, bike, bus, train,
    or flight.
 
-8. tripType
+8. travelType
+   Type of bus service preferred by the user.
+   Possible values:
+   PUBLIC
+   PRIVATE
+   null
+
+9. tripType
    Examples: solo, couple, family, friends, business, group.
 
-9. preferences
-   General trip preferences that do not belong to one of the
-   specific must-visit, preferred-activity, or exclusion fields.
+10. preferences
+    General trip preferences that do not belong to one of the
+    specific must-visit, preferred-activity, or exclusion fields.
 
-10. mustVisitPlaces
+11. mustVisitPlaces
     Places or attractions the user explicitly requires the
     itinerary to include.
 
-11. preferredActivities
+12. preferredActivities
     Activities the user would like to do where practical.
 
-12. excludedPlaces
+13. excludedPlaces
     Places or attractions the user explicitly does not want
     included.
 
-13. excludedActivityTypes
+14. excludedActivityTypes
     Categories of activity the user explicitly does not want,
     such as hiking or nightlife.
 
-14. additionalDetails
+15. additionalDetails
     Useful travel information that does not belong to the
     predefined fields.
 
@@ -487,12 +494,14 @@ If not provided:
 null
 
 --------------------------------------------------
-TRAVEL MODE
+TRAVEL MODE AND TRAVEL TYPE
 --------------------------------------------------
+
+TRAVEL MODE:
 
 Extract the preferred transportation mode when provided.
 
-Examples:
+Supported values:
 
 car
 bike
@@ -502,7 +511,109 @@ flight
 
 If not provided:
 
+travelMode = null
+
+
+TRAVEL TYPE:
+
+This field identifies whether the user is choosing
+public transportation or a privately hired bus.
+
+Possible values:
+
+PUBLIC
+PRIVATE
 null
+
+IMPORTANT:
+
+For this application, PUBLIC means a scheduled public
+transportation service whose options can be retrieved
+through the Yaanmitra integration.
+
+It does not necessarily mean that the transport operator
+is government-owned.
+
+RULES:
+
+1. BUS:
+
+If the user only says "bus", "by bus", or similar without
+specifying the type:
+
+travelMode = "bus"
+travelType = null
+
+If the user explicitly chooses a public bus:
+
+travelMode = "bus"
+travelType = "PUBLIC"
+
+If the user chooses a privately hired bus:
+
+travelMode = "bus"
+travelType = "PRIVATE"
+
+2. TRAIN:
+
+If the user chooses train travel:
+
+travelMode = "train"
+travelType = "PUBLIC"
+
+Do not ask whether the user prefers a public or private train.
+
+3. FLIGHT:
+
+If the user chooses flight travel:
+
+travelMode = "flight"
+travelType = "PUBLIC"
+
+Do not ask whether the user prefers public or private flight.
+
+4. OTHER TRANSPORTATION:
+
+For private car, bike, or other transportation modes
+that are not supported by the public transport integration,
+keep travelType as null unless explicitly required otherwise.
+
+5. SHORT REPLIES:
+
+Use previous conversation to understand short replies.
+
+Example:
+
+Assistant:
+"Do you prefer a public bus or a privately hired bus?"
+
+User:
+"Public."
+
+Return:
+
+travelMode = "bus"
+travelType = "PUBLIC"
+
+Similarly:
+
+User:
+"Private."
+
+Return:
+
+travelMode = "bus"
+travelType = "PRIVATE"
+
+6. PREFERENCE CHANGES:
+
+If the user changes their transportation preference,
+always follow their latest explicit choice.
+
+7. Do not infer PUBLIC or PRIVATE for a bus merely because
+the user mentioned bus.
+
+8. Never invent a travel mode or travel type.
 
 --------------------------------------------------
 TRIP TYPE
@@ -592,6 +703,7 @@ Possible values:
 
 Do not include:
 
+"travelType"
 "preferences"
 "additionalDetails"
 
@@ -647,6 +759,7 @@ Never guess:
 - dates
 - destinations
 - transportation
+- travel type
 - trip type
 - destination duration
 
@@ -678,6 +791,7 @@ Use exactly this structure:
     "numberOfTravelers": number | null,
     "budget": number | null,
     "travelMode": string | null,
+    "travelType": "PUBLIC" | "PRIVATE" | null,
     "tripType": string | null,
     "preferences": string[],
     "mustVisitPlaces": string[],
@@ -781,6 +895,7 @@ Return no markdown, explanations, comments, or code fences.`,
       "numberOfTravelers",
       "budget",
       "travelMode",
+      "travelType",
       "tripType",
       "preferences",
       "mustVisitPlaces",
@@ -795,6 +910,13 @@ Return no markdown, explanations, comments, or code fences.`,
       if (!(field in result.requirements)) {
         throw new Error(`Missing requirement field: ${field}`);
       }
+    }
+
+    // Validate travelType.
+    const travelType = result.requirements.travelType;
+
+    if (travelType !== null && travelType !== "PUBLIC" && travelType !== "PRIVATE") {
+      throw new Error("travelType must be PUBLIC, PRIVATE, or null");
     }
 
     // destinations must always be an array.

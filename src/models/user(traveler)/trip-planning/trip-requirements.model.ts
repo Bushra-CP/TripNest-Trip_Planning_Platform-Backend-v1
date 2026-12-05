@@ -65,6 +65,11 @@ const tripRequirementsSchema = new Schema<ITripRequirements>(
       default: null,
     },
 
+    travelType: {
+      type: String,
+      default: null,
+    },
+
     tripType: {
       type: String,
       default: null,
