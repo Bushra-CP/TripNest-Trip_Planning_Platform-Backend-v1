@@ -4,8 +4,7 @@ import { randomUUID } from "node:crypto";
 
 import { TYPES } from "@/di/types";
 
-import type { AIChatResult } from "@/interfaces/trip-planning/ai-planning.interfaces";
-import type { ChatMessage } from "@/interfaces/trip-planning/ai-planning.interfaces";
+import type { AIChatResult, ChatMessage } from "@/interfaces/trip-planning/ai-planning.interfaces";
 
 import { TripGraphService } from "./graph/trip-graph.service";
 import { UUIDUtil } from "@/shared/utils/uuid.util";
@@ -24,9 +23,12 @@ import { ErrorMessages } from "@/enums/messages.enum";
 import { ItineraryService } from "../itinerary/itinerary.service";
 
 import type { IItineraryIngestionQueue } from "@/interfaces/IQueue/itinerary-ingestion-job.interfaces";
+
 import { PublicTransportService } from "../trip-cost/public-transport/public-transport.service";
-import { TripRequirements } from "@/interfaces/trip-planning/trip.interfaces";
-import { IPublicTransportResponse } from "@/dtos/user(traveler)/travel-planning/fuel-cost/public-transport.dto";
+
+import type { TripRequirements } from "@/interfaces/trip-planning/trip.interfaces";
+
+import type { IPublicTransportResponse } from "@/dtos/user(traveler)/travel-planning/fuel-cost/public-transport.dto";
 
 @injectable()
 export class AIPlanningService {
@@ -98,7 +100,7 @@ export class AIPlanningService {
       }
     }
 
-    // Retrieve the previously saved requirements before processing the new message.
+    // Retrieve the previously saved requirements.
     const previousRequirements = await this._tripRequirementsRepository.findByTripId(
       trip._id.toString(),
     );
@@ -145,10 +147,15 @@ export class AIPlanningService {
 
         console.log("[Public Transport] Options fetched successfully.");
       } catch (error) {
-        // A Yaanmitra failure should not interrupt normal trip planning.
+        // A transport API failure should not interrupt normal trip planning.
         console.error("[Public Transport] Failed to fetch options:", error);
       }
     }
+
+    // Create lightweight context for conversation persistence.
+    const publicTransportContext = publicTransportOptions
+      ? this.createPublicTransportContext(publicTransportOptions)
+      : undefined;
 
     // Persist the route only when the graph provides one.
     if (result.route) {
@@ -163,11 +170,11 @@ export class AIPlanningService {
     const conversationHistory: ChatMessage[] = [...(result.conversationHistory ?? [])];
 
     console.log("result.itineraryGeneratedNow:", result.itineraryGeneratedNow);
+
     console.log("result.generatedItinerary:", result.generatedItinerary);
 
     /*
      * Save an itinerary only when this graph invocation generated one.
-     * This does not run for an ordinary modification request.
      */
     if (result.itineraryGeneratedNow && result.generatedItinerary) {
       const savedItinerary = await this._itineraryService.saveItinerary({
@@ -182,7 +189,6 @@ export class AIPlanningService {
       console.log("Saved itinerary:", savedItinerary);
 
       // Queue ingestion without waiting for the worker to finish.
-      // Ingest only when a completely new itinerary was generated.
       if (!result.reusedExistingTemplate && !savedItinerary.templateId) {
         console.log("[Itinerary] New itinerary generated. Starting RAG ingestion.");
 
@@ -201,10 +207,8 @@ export class AIPlanningService {
      * Ensure this turn is represented in conversation history.
      *
      * Some graph nodes append the user and assistant messages themselves.
-     * Other nodes, such as itinerary modification nodes, may only return
-     * a response. Handle both cases without duplicating the current turn.
+     * Other nodes may only return a response.
      */
-
     const lastMessage = conversationHistory[conversationHistory.length - 1];
 
     const previousMessage = conversationHistory[conversationHistory.length - 2];
@@ -215,10 +219,12 @@ export class AIPlanningService {
       previousMessage.content === userMessage;
 
     if (currentTurnAlreadyHasAssistantResponse) {
-      // Keep the existing assistant ID and any attached RAG sources.
+      // Preserve the existing assistant message and its metadata.
       conversationHistory[conversationHistory.length - 1] = {
         ...lastMessage,
         content: reply,
+
+        ...(publicTransportContext ? { publicTransportContext } : {}),
       };
     } else {
       const lastUserMessage = [...conversationHistory]
@@ -237,18 +243,15 @@ export class AIPlanningService {
         id: randomUUID(),
         role: "assistant",
         content: reply,
+
         ...(result.ragSources.length > 0 ? { ragSources: result.ragSources } : {}),
+
+        ...(publicTransportContext ? { publicTransportContext } : {}),
       });
     }
 
     /*
-     * IMPORTANT:
-     * Save history for every response type, including:
-     * - Normal trip-planning messages
-     * - Itinerary creation
-     * - Itinerary modification feasibility responses
-     * - Modification confirmation responses
-     * - Successful modification responses
+     * Save history for every response type.
      */
     await this._tripGraphService.updateConversationHistory(currentThreadId, conversationHistory);
 
@@ -304,11 +307,15 @@ export class AIPlanningService {
       canGenerateDraft: state.canGenerateDraft,
       routeChanged: state.routeChanged,
       route: state.route,
+
+      // Confirmed transport restoration will be implemented separately.
       publicTransport: null,
+
       ragSources: state.ragSources ?? [],
       conversationHistory: state.conversationHistory ?? [],
       threadId,
       tripId: trip._id.toString(),
+
       generatedItinerary: itinerary
         ? {
             title: itinerary.title,
@@ -316,6 +323,29 @@ export class AIPlanningService {
           }
         : null,
     };
+  }
+
+  /*
+   * Extract only the route, date and transport modes.
+   * Full transport options are not stored in conversation history.
+   */
+  private createPublicTransportContext(
+    response: IPublicTransportResponse,
+  ): ChatMessage["publicTransportContext"] {
+    const segments = response.segments
+      .filter((segment) => segment.options.length > 0)
+      .map((segment) => ({
+        from: segment.from,
+        to: segment.to,
+        travelDate: segment.travelDate,
+        modes: [...new Set(segment.options.map((option) => option.mode))],
+      }));
+
+    if (segments.length === 0) {
+      return undefined;
+    }
+
+    return { segments };
   }
 
   private shouldFetchPublicTransport(
