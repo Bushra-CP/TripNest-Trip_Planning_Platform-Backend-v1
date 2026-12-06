@@ -24,6 +24,11 @@ import { ITripExpenseRepository } from "@/interfaces/IRepository/user(traveler)/
 import { TripExpenseService } from "@/services/user(traveler)/trip-planning/trip-cost/trip-expense.service";
 import { ITripExpenseService } from "@/interfaces/IServices/user(traveler)/trip-planning/trip-expense.service.interface";
 import { TripExpenseController } from "@/controller/user(traveler)/trip-expense.controller";
+import { ExpenseSettlementRepository } from "@/repositories/user(traveler)/trip-planning/expense-settlement.repository";
+import { ExpenseSettlementService } from "@/services/user(traveler)/trip-planning/trip-cost/expense-settlement.service";
+import { IExpenseSettlementRepository } from "@/interfaces/IRepository/user(traveler)/trip-planning/expense-settlement.repo.interface";
+import { IExpenseSettlementService } from "@/interfaces/IServices/user(traveler)/trip-planning/expense-settlement.service.interface";
+import { ExpenseSettlementController } from "@/controller/user(traveler)/expense-settlement.controller";
 
 export function registerTripPlanning(container: Container): void {
   container.bind<IRoomService>(TYPES.RoomService).to(RoomService);
@@ -49,4 +54,13 @@ export function registerTripPlanning(container: Container): void {
     .to(TripExpenseService)
     .inSingletonScope();
   container.bind(TYPES.TripExpenseController).to(TripExpenseController);
+  container
+    .bind<IExpenseSettlementRepository>(TYPES.ExpenseSettlementRepository)
+    .to(ExpenseSettlementRepository)
+    .inSingletonScope();
+  container
+    .bind<IExpenseSettlementService>(TYPES.ExpenseSettlementService)
+    .to(ExpenseSettlementService)
+    .inSingletonScope();
+  container.bind(TYPES.ExpenseSettlementController).to(ExpenseSettlementController);
 }

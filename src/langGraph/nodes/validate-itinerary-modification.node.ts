@@ -1,4 +1,5 @@
-import { TripGraphState } from "@/langGraph/trip-graph.state";
+import type { TripGraphState } from "@/langGraph/trip-graph.state";
+
 import type { ItineraryModificationValidationService } from "@/services/user(traveler)/trip-planning/itinerary/itinerary-modification-validation.service";
 
 export const createValidateItineraryModificationNode = (
@@ -13,7 +14,9 @@ export const createValidateItineraryModificationNode = (
       pendingItineraryChange: state.pendingItineraryChange,
     });
 
-    // STEP 1: Validate trip identification.
+    // ============================================================
+    // STEP 1: VALIDATE TRIP IDENTIFICATION
+    // ============================================================
 
     if (!state.tripId || !state.threadId) {
       console.error("TRIP IDENTIFICATION FAILED");
@@ -30,10 +33,14 @@ export const createValidateItineraryModificationNode = (
 
         proposedItineraryDays: [],
         affectedDayNumbers: [],
+
+        modificationClarificationRequested: false,
       };
     }
 
-    // STEP 2: Check whether modification details exist.
+    // ============================================================
+    // STEP 2: CHECK MODIFICATION DETAILS
+    // ============================================================
 
     if (!state.pendingItineraryChange) {
       console.error("PENDING ITINERARY CHANGE NOT FOUND");
@@ -51,10 +58,14 @@ export const createValidateItineraryModificationNode = (
 
         proposedItineraryDays: [],
         affectedDayNumbers: [],
+
+        modificationClarificationRequested: false,
       };
     }
 
-    // STEP 3: Validate the requested modification.
+    // ============================================================
+    // STEP 3: VALIDATE THE REQUESTED MODIFICATION
+    // ============================================================
 
     console.log("CALLING ITINERARY MODIFICATION VALIDATION SERVICE");
 
@@ -67,9 +78,36 @@ export const createValidateItineraryModificationNode = (
     console.log("MODIFICATION VALIDATION RESULT:", {
       isValid: result.isValid,
       errors: result.errors,
+      itineraryExists: Boolean(result.itinerary),
     });
 
-    // STEP 4: Handle validation failure.
+    // ============================================================
+    // STEP 4: HANDLE ABSENCE OF AN EXISTING ITINERARY
+    // ============================================================
+
+    if (!result.itinerary) {
+      console.log("NO EXISTING ITINERARY FOUND. SKIPPING ITINERARY MODIFICATION.");
+
+      return {
+        response: "",
+
+        itineraryRequested: false,
+        itineraryAction: null,
+        confirmationStatus: null,
+
+        pendingItineraryChange: null,
+        modificationFeasibility: null,
+
+        proposedItineraryDays: [],
+        affectedDayNumbers: [],
+
+        modificationClarificationRequested: false,
+      };
+    }
+
+    // ============================================================
+    // STEP 5: HANDLE OTHER VALIDATION FAILURES
+    // ============================================================
 
     if (!result.isValid) {
       console.error("ITINERARY MODIFICATION VALIDATION FAILED");
@@ -86,15 +124,16 @@ export const createValidateItineraryModificationNode = (
         pendingItineraryChange: null,
         modificationFeasibility: null,
 
-        // Remove any previous proposal.
         proposedItineraryDays: [],
         affectedDayNumbers: [],
+
+        modificationClarificationRequested: false,
       };
     }
 
-    // STEP 5: Validation successful.
-    // The next node will build the proposed itinerary and
-    // assess its schedule and travel feasibility.
+    // ============================================================
+    // STEP 6: VALIDATION SUCCESSFUL
+    // ============================================================
 
     console.log("ITINERARY MODIFICATION VALIDATION SUCCESSFUL");
 
@@ -113,6 +152,8 @@ export const createValidateItineraryModificationNode = (
       // Ensure the next node creates a fresh proposal.
       proposedItineraryDays: [],
       affectedDayNumbers: [],
+
+      modificationClarificationRequested: false,
     };
   };
 };

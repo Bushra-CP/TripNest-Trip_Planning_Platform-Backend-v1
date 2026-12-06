@@ -32,6 +32,12 @@ export class TripExpenseController {
         status,
         source,
         details,
+        payments,
+        splitBetween,
+        splitType,
+        memberShares,
+        pricePerPassenger,
+        passengerCount,
       } = req.body;
 
       if (typeof tripId !== "string" || !tripId.trim()) {
@@ -64,6 +70,12 @@ export class TripExpenseController {
         status,
         source,
         details,
+        payments,
+        splitBetween,
+        splitType,
+        memberShares,
+        pricePerPassenger,
+        passengerCount,
       });
 
       ResponseHandler.success(

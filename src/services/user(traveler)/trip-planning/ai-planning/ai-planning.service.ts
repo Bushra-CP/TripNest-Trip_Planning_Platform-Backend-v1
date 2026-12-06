@@ -350,11 +350,6 @@ export class AIPlanningService {
       return true;
     }
 
-    // Check whether the number of travellers changed.
-    if (previous.numberOfTravelers !== current.numberOfTravelers) {
-      return true;
-    }
-
     // Check whether transport mode changed.
     if (previousMode !== currentMode) {
       return true;

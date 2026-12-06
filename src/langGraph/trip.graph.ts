@@ -50,6 +50,7 @@ import { routeDecision } from "./route-decision";
 import { knowledgeRouteDecision } from "./knowledge-route-decision";
 import { knowledgeSufficiencyDecision } from "./knowledge-sufficiency-decision";
 import { itineraryGenerationDecision } from "./itinerary-generation-decision";
+
 import { ItineraryScheduleService } from "@/services/user(traveler)/trip-planning/itinerary/itinerary-schedule.service";
 import { createDeleteItineraryNode } from "./nodes/delete-itinerary.node";
 
@@ -137,7 +138,6 @@ export const createTripGraph = (
 
   const deleteItinerary = createDeleteItineraryNode(itineraryService);
 
-  // Answer questions about a proposed itinerary modification.
   const answerModificationClarification = createAnswerModificationClarificationNode();
 
   // ============================================================
@@ -161,13 +161,13 @@ export const createTripGraph = (
 
   const graph = new StateGraph(TripState)
 
-    // Register existing trip-planning nodes.
+    // Existing trip-planning nodes.
     .addNode("extractRequirements", extractRequirements)
     .addNode("resolveDate", resolveDate)
     .addNode("updateTripState", updateTripState)
     .addNode("calculateTripStatus", calculateTripStatus)
 
-    // Register itinerary nodes.
+    // Itinerary nodes.
     .addNode("detectItineraryIntent", detectItineraryIntent)
     .addNode("generateItinerary", generateItinerary)
     .addNode("validateItineraryModification", validateItineraryModification)
@@ -176,20 +176,20 @@ export const createTripGraph = (
     .addNode("deleteItinerary", deleteItinerary)
     .addNode("answerModificationClarification", answerModificationClarification)
 
-    // Register recommendation node.
+    // Recommendation node.
     .addNode("generateAttractionRecommendations", generateAttractionRecommendations)
 
-    // Register route-planning nodes.
+    // Route-planning nodes.
     .addNode("checkRouteChange", checkRouteChange)
     .addNode("routeRequest", routeRequest)
     .addNode("calculateRoute", calculateRoute)
 
-    // Register knowledge nodes.
+    // Knowledge nodes.
     .addNode("retrieveKnowledge", retrieveKnowledge)
     .addNode("checkKnowledgeSufficiency", checkKnowledgeSufficiency)
     .addNode("acquireKnowledge", acquireKnowledge)
 
-    // Register response node.
+    // Response node.
     .addNode("generateResponse", generateResponse)
 
     // ============================================================
@@ -228,8 +228,6 @@ export const createTripGraph = (
     // MODIFICATION WORKFLOW
     // ============================================================
 
-    // First validate the requested modification.
-    // Continue to feasibility assessment only if validation succeeds.
     .addConditionalEdges(
       "validateItineraryModification",
       (state) => {
@@ -238,14 +236,20 @@ export const createTripGraph = (
           state.itineraryAction === "MODIFY" &&
           state.pendingItineraryChange
         ) {
+          console.log("ROUTING TO: checkItineraryModificationFeasibility");
+
           return "checkFeasibility";
         }
 
-        return "end";
+        console.log("NO MODIFICATION FLOW REQUIRED. CONTINUING NORMAL PLANNING.");
+
+        return "continuePlanning";
       },
       {
         checkFeasibility: "checkItineraryModificationFeasibility",
-        end: END,
+
+        // Corrected mapping.
+        continuePlanning: "checkRouteChange",
       },
     )
 
