@@ -98,6 +98,9 @@ export const TYPES = {
   TripExpenseRepository: Symbol.for("TripExpenseRepository"),
   TripExpenseService: Symbol.for("TripExpenseService"),
   TripExpenseController: Symbol.for("TripExpenseController"),
+  ExpenseSettlementRepository: Symbol.for("ExpenseSettlementRepository"),
+  ExpenseSettlementService: Symbol.for("ExpenseSettlementService"),
+  ExpenseSettlementController: Symbol.for("ExpenseSettlementController"),
 
   /* ==============================
    * SOCKET

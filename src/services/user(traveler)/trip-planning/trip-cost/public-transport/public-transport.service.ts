@@ -47,8 +47,6 @@ export class PublicTransportService implements IPublicTransportService {
       throw new AppError(STATUS_CODES.NOT_FOUND, ErrorMessages.TRIP_REQUIREMENTS_NOT_FOUND);
     }
 
-    const passengerCount = requirements.numberOfTravelers ?? 1;
-
     // Step 1: Prepare individual journey segments.
     const destinations = requirements.destinations;
 
@@ -84,8 +82,7 @@ export class PublicTransportService implements IPublicTransportService {
           };
         }
 
-        // Use the trip start date for the first segment.
-        // If no date is available, Yaanmitra uses its default date.
+        // Always request fares for one passenger.
         const routeResponse = await this._yaanmitraService.searchRoutes({
           from: fromId,
           to: toId,
@@ -100,29 +97,32 @@ export class PublicTransportService implements IPublicTransportService {
           (mode) => mode.mode.trim().toLowerCase() === selectedMode,
         );
 
-        // Convert the retrieved options into our application DTO format.
+        // Step 4: Convert the retrieved options into our application DTO format.
         const options: IPublicTransportOption[] = publicTransportModes.flatMap((mode) =>
           mode.options.map((option) => {
             const isPerPerson = option.pricePer === "person";
 
-            const pricePerTicket = isPerPerson ? option.price : null;
-
-            const totalPrice =
-              option.price !== null && isPerPerson ? option.price * passengerCount : option.price;
-
             return {
               mode: option.mode.toUpperCase() as IPublicTransportOption["mode"],
+
               title: option.title,
               operator: option.operator,
+
               departure: option.depart,
               arrival: option.arrive,
               duration: option.durationMin,
 
-              price: totalPrice,
-              pricePerTicket,
-              passengerCount: isPerPerson ? passengerCount : null,
+              // Do not multiply by the extracted traveller count.
+              price: option.price,
 
-              pricePer: isPerPerson ? "total" : option.pricePer,
+              // Preserve the single-passenger fare when available.
+              pricePerTicket: isPerPerson ? option.price : null,
+
+              // The API request is made for one passenger.
+              passengerCount: isPerPerson ? 1 : null,
+
+              // Preserve the original pricing basis from Yaanmitra.
+              pricePer: option.pricePer,
 
               priceStatus: option.fare.toUpperCase() as "LISTED" | "ESTIMATED",
 
@@ -135,7 +135,7 @@ export class PublicTransportService implements IPublicTransportService {
           }),
         );
 
-        // Step 4: Prepare the final segment.
+        // Step 5: Prepare the final segment.
         return {
           from: segment.from,
           to: segment.to,

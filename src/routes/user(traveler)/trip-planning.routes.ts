@@ -1,4 +1,5 @@
 import { AIPlanningController } from "@/controller/user(traveler)/ai-planning.controller";
+import { ExpenseSettlementController } from "@/controller/user(traveler)/expense-settlement.controller";
 import { MemberController } from "@/controller/user(traveler)/member.controller";
 import { MessageController } from "@/controller/user(traveler)/message.controller";
 import { PublicTransportController } from "@/controller/user(traveler)/public-transport.controller";
@@ -60,6 +61,9 @@ export class TripPlanningRoutes {
 
     @inject(TYPES.TripExpenseController)
     private readonly _tripExpenseController: TripExpenseController,
+
+    @inject(TYPES.ExpenseSettlementController)
+    private readonly _expenseSettlementController: ExpenseSettlementController,
   ) {
     this.router = Router();
 
@@ -293,6 +297,53 @@ export class TripPlanningRoutes {
       "/trip-expenses/:expenseId",
       this._authenticateMiddleware.optionalAuthenticate,
       this._tripExpenseController.deleteExpense.bind(this._tripExpenseController),
+    );
+
+    // Expense Settlement routes
+    // Get automatic settlement suggestions
+    this.router.get(
+      "/trip-settlements/:tripId/suggestions",
+      this._authenticateMiddleware.authenticate,
+      this._authorizeMiddleware.authorize(UserRole.TRAVELER),
+      this._expenseSettlementController.getSettlementSuggestions.bind(
+        this._expenseSettlementController,
+      ),
+    );
+
+    // Get member-wise expense and settlement balances
+    this.router.get(
+      "/trip-settlements/:tripId/balances",
+      this._authenticateMiddleware.authenticate,
+      this._authorizeMiddleware.authorize(UserRole.TRAVELER),
+      this._expenseSettlementController.getMemberBalances.bind(this._expenseSettlementController),
+    );
+
+    // Get all settlements for a trip
+    this.router.get(
+      "/trip-settlements/:tripId",
+      this._authenticateMiddleware.authenticate,
+      this._authorizeMiddleware.authorize(UserRole.TRAVELER),
+      this._expenseSettlementController.getSettlementsByTripId.bind(
+        this._expenseSettlementController,
+      ),
+    );
+
+    // Create a settlement
+    this.router.post(
+      "/trip-settlements",
+      this._authenticateMiddleware.authenticate,
+      this._authorizeMiddleware.authorize(UserRole.TRAVELER),
+      this._expenseSettlementController.createSettlement.bind(this._expenseSettlementController),
+    );
+
+    // Mark a settlement as paid
+    this.router.patch(
+      "/trip-settlements/:settlementId/paid",
+      this._authenticateMiddleware.authenticate,
+      this._authorizeMiddleware.authorize(UserRole.TRAVELER),
+      this._expenseSettlementController.markSettlementAsPaid.bind(
+        this._expenseSettlementController,
+      ),
     );
   }
 }
