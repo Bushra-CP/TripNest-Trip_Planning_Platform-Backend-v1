@@ -113,4 +113,10 @@ export class TripVehicleRepository
       .populate<{ vehicleId: IVehicle }>("vehicleId")
       .exec();
   }
+
+  async findByVehicleId(vehicleId: string): Promise<ITripVehicle[]> {
+    return this.find({
+      vehicleId,
+    });
+  }
 }

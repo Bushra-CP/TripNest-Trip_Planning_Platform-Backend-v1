@@ -22,6 +22,10 @@ export interface TripVehicleResponse {
 
 export class TripVehicleMapper {
   static toResponse(tripVehicle: IPopulatedTripVehicle): TripVehicleResponse {
+    if (!tripVehicle.vehicleId) {
+      throw new Error(`Vehicle reference is missing for trip vehicle: ${tripVehicle._id}`);
+    }
+
     return {
       _id: tripVehicle._id.toString(),
       tripId: tripVehicle.tripId.toString(),

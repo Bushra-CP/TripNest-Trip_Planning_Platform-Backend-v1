@@ -1,12 +1,15 @@
 import axios, { AxiosError } from "axios";
 import { injectable } from "inversify";
+
 import { env } from "@/config/env";
 import { redisConnection } from "@/config/redis";
+
 import {
   FuelPriceType,
   IFuelPrice,
   IFuelPriceService,
 } from "@/interfaces/trip-planning/trip-cost/fuel-price.service.interface";
+
 import { AppError } from "@/shared/errors/app.error";
 import { STATUS_CODES } from "@/enums/status.codes.enum";
 import { ErrorMessages } from "@/enums/messages.enum";
@@ -28,7 +31,9 @@ export class FuelPriceService implements IFuelPriceService {
 
     const cacheKey = `fuel-price:${normalizedLocation}:${fuelType}`;
 
-    // Check Redis cache
+    /*
+     * STEP 1: Check Redis cache
+     */
     try {
       const cachedPrice = await redisConnection.get(cacheKey);
 
@@ -43,7 +48,9 @@ export class FuelPriceService implements IFuelPriceService {
       console.error("Redis cache read error:", error);
     }
 
-    // Cache miss → call IndianAPI
+    /*
+     * STEP 2: Fetch fuel prices from IndianAPI
+     */
     try {
       console.log(`Fetching ${fuelType} price for ${location} from IndianAPI...`);
 
@@ -51,31 +58,74 @@ export class FuelPriceService implements IFuelPriceService {
         params: {
           fuel_type: fuelType.toLowerCase(),
           location_type: "city",
-          location: normalizedLocation,
         },
+
         headers: {
           Accept: "application/json",
           "x-api-key": env.INDIAN_FUEL_PRICE_API_KEY,
         },
-        timeout: 5000,
+
+        timeout: 10000,
       });
 
       const data = response.data;
 
-      // Find requested city
-      const priceData = data.find((item) => item.city.trim().toLowerCase() === normalizedLocation);
+      const matchingCities = data.filter((item) => /kochi|cochin|ernakulam/i.test(item.city));
+
+      console.log("Possible Kochi city matches:", matchingCities);
+
+      /*
+       * STEP 3: Validate API response
+       */
+      if (!Array.isArray(data)) {
+        console.error("Unexpected IndianAPI response:", data);
+
+        throw new AppError(
+          STATUS_CODES.UNPROCESSABLE_ENTITY,
+          ErrorMessages.FUEL_PRICE_SERVICE_UNAVAILABLE,
+        );
+      }
+
+      /*
+       * STEP 4: Log available cities
+       */
+      console.log(
+        "Cities returned by IndianAPI:",
+        data.map((item) => item.city),
+      );
+
+      /*
+       * STEP 5: Find requested city
+       */
+      const priceData = data.find(
+        (item) =>
+          typeof item.city === "string" && item.city.trim().toLowerCase() === normalizedLocation,
+      );
 
       if (!priceData) {
+        console.error(
+          `Fuel price not found for ${location}.`,
+          "Available cities:",
+          data.map((item) => item.city),
+        );
+
         throw new AppError(STATUS_CODES.NOT_FOUND, ErrorMessages.FUEL_PRICE_NOT_FOUND);
       }
 
+      /*
+       * STEP 6: Validate fuel price
+       */
       const price = Number(priceData.price);
 
-      if (Number.isNaN(price)) {
+      if (!Number.isFinite(price) || price <= 0) {
+        console.error(`Invalid fuel price received for ${location}:`, priceData.price);
+
         throw new AppError(STATUS_CODES.NOT_FOUND, ErrorMessages.FUEL_PRICE_NOT_FOUND);
       }
 
-      // Create fuel price object
+      /*
+       * STEP 7: Create fuel price object
+       */
       const fuelPrice: IFuelPrice = {
         fuelType,
         price,
@@ -84,7 +134,9 @@ export class FuelPriceService implements IFuelPriceService {
         fetchedAt: new Date().toISOString(),
       };
 
-      // Store in Redis for 24 hours
+      /*
+       * STEP 8: Store result in Redis
+       */
       try {
         await redisConnection.set(cacheKey, JSON.stringify(fuelPrice), "EX", this._cacheDuration);
 
@@ -95,10 +147,16 @@ export class FuelPriceService implements IFuelPriceService {
 
       return fuelPrice;
     } catch (error) {
+      /*
+       * Preserve application errors
+       */
       if (error instanceof AppError) {
         throw error;
       }
 
+      /*
+       * Handle API errors
+       */
       const axiosError = error as AxiosError;
 
       console.error("IndianAPI fuel price error:", axiosError.response?.data ?? axiosError.message);

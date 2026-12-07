@@ -141,7 +141,10 @@ export class TripVehicleService implements ITripVehicleService {
 
     const tripVehicles = await this._tripVehicleRepository.findByTripId(tripId);
 
-    return tripVehicles.map(TripVehicleMapper.toResponse);
+    // Ignore trip vehicle records whose referenced vehicle no longer exists.
+    const validTripVehicles = tripVehicles.filter((tripVehicle) => tripVehicle.vehicleId !== null);
+
+    return validTripVehicles.map(TripVehicleMapper.toResponse);
   }
 
   /**

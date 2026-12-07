@@ -11,12 +11,16 @@ import {
   CreateVehicleRequestDto,
   UpdateVehicleRequestDto,
 } from "@/dtos/user(traveler)/travel-planning/vehicle.dto";
+import { ITripVehicleRepository } from "@/interfaces/IRepository/user(traveler)/trip-planning/trip-vehicle-repo.interface";
 
 @injectable()
 export class VehicleService implements IVehicleService {
   constructor(
     @inject(TYPES.VehicleRepository)
     private readonly _vehicleRepository: IVehicleRepository,
+
+    @inject(TYPES.TripVehicleRepository)
+    private readonly _tripVehicleRepository: ITripVehicleRepository,
   ) {}
 
   /**
@@ -109,6 +113,16 @@ export class VehicleService implements IVehicleService {
 
     if (!vehicle) {
       throw new AppError(STATUS_CODES.NOT_FOUND, ErrorMessages.VEHICLE_NOT_FOUND);
+    }
+
+    // Check whether this vehicle is associated with any trip.
+    const tripVehicles = await this._tripVehicleRepository.findByVehicleId(vehicleId);
+
+    if (tripVehicles.length > 0) {
+      throw new AppError(
+        STATUS_CODES.BAD_REQUEST,
+        "This vehicle is associated with a trip. Remove it from the trip before deleting it.",
+      );
     }
 
     const deletedVehicle = await this._vehicleRepository.deleteById(vehicleId);
