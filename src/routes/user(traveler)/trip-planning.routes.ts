@@ -100,6 +100,13 @@ export class TripPlanningRoutes {
       this._aiPlanningController.getPlanningState.bind(this._aiPlanningController),
     );
 
+    // Skip public transportation options
+    this.router.post(
+      "/message/skip-public-transport",
+      this._authenticateMiddleware.optionalAuthenticate,
+      this._aiPlanningController.skipPublicTransport.bind(this._aiPlanningController),
+    );
+
     this.router.get(
       "/trips",
       this._authenticateMiddleware.authenticate,

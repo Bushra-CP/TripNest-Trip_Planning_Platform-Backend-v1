@@ -102,6 +102,8 @@ export const TYPES = {
   ExpenseSettlementService: Symbol.for("ExpenseSettlementService"),
   ExpenseSettlementController: Symbol.for("ExpenseSettlementController"),
 
+  TransportationIntentService: Symbol.for("TransportationIntentService"),
+
   /* ==============================
    * SOCKET
    * ============================== */

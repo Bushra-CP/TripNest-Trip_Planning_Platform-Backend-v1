@@ -112,6 +112,102 @@ export class AIPlanningService {
       trip._id.toString(),
     );
 
+    // ============================================================
+    // HANDLE EXPLICIT TRANSPORTATION SEARCH REQUESTS
+    // ============================================================
+
+    if (result.transportationIntent?.intent === "SEARCH") {
+      console.log("[Public Transport] Explicit search request detected.");
+
+      const requestedModes = result.transportationIntent.modes;
+
+      console.log("[Public Transport] Requested modes:", requestedModes);
+
+      let publicTransportOptions: IPublicTransportResponse | null = null;
+
+      let reply: string;
+
+      try {
+        publicTransportOptions = await this._publicTransportService.getPublicTransportOptions(
+          trip._id.toString(),
+          requestedModes,
+        );
+
+        const hasAvailableOptions = publicTransportOptions.segments.some(
+          (segment) => segment.options.length > 0,
+        );
+
+        reply = hasAvailableOptions
+          ? "Here are the public transportation options available for your trip."
+          : "I couldn't find available transportation options for your selected route. You can try another travel mode or search again later.";
+
+        console.log(
+          "[Public Transport] SEARCH RESPONSE:",
+          JSON.stringify(publicTransportOptions, null, 2),
+        );
+      } catch (error) {
+        console.error("[Public Transport] Search failed:", error);
+
+        reply = "I couldn't retrieve the transportation options right now. Please try again later.";
+      }
+
+      // Create lightweight context for restoring transport options.
+      const publicTransportContext = publicTransportOptions
+        ? this.createPublicTransportContext(publicTransportOptions)
+        : undefined;
+
+      // Restore the conversation history returned by LangGraph.
+      const conversationHistory: ChatMessage[] = [...(result.conversationHistory ?? [])];
+
+      // Add the current user message if it is not already present.
+      const lastMessage = conversationHistory[conversationHistory.length - 1];
+
+      if (!(lastMessage?.role === "user" && lastMessage.content === userMessage)) {
+        conversationHistory.push({
+          id: randomUUID(),
+          role: "user",
+          content: userMessage,
+        });
+      }
+
+      // Add the assistant response.
+      conversationHistory.push({
+        id: randomUUID(),
+        role: "assistant",
+        content: reply,
+        ...(publicTransportContext ? { publicTransportContext } : {}),
+      });
+
+      // Persist conversation history.
+      await this._tripGraphService.updateConversationHistory(currentThreadId, conversationHistory);
+
+      console.log("[Public Transport] Search conversation saved successfully.");
+
+      // Return immediately.
+      // Do not run normal requirement persistence, itinerary saving,
+      // route persistence, or RAG ingestion for this search request.
+      return {
+        reply,
+        title: result.title,
+        requirements: result.tripRequirements,
+        missingFields: result.missingFields,
+        isComplete: result.isComplete,
+        canGenerateDraft: result.canGenerateDraft,
+        routeChanged: result.routeChanged,
+        route: result.route,
+        publicTransport: publicTransportOptions,
+        ragSources: result.ragSources ?? [],
+        conversationHistory,
+        threadId: currentThreadId,
+        tripId: trip._id.toString(),
+        generatedItinerary: null,
+      };
+    }
+
+    // ============================================================
+    // NORMAL TRIP-PLANNING WORKFLOW
+    // ============================================================
+
     console.info("PREVIOUS TRIP REQUIREMENTS:", previousRequirements);
     console.info("TRIP STATE:", JSON.stringify(result.tripRequirements, null, 2));
     console.info("TITLE:", result.title);
@@ -166,6 +262,24 @@ export class AIPlanningService {
     }
 
     let reply = result.response;
+
+    const hasTransportOptions = publicTransportOptions?.segments.some(
+      (segment) => segment.options.length > 0,
+    );
+
+    if (hasTransportOptions) {
+      const modes = [
+        ...new Set(
+          publicTransportOptions!.segments.flatMap((segment) =>
+            segment.options.map((option) => option.mode.toLowerCase()),
+          ),
+        ),
+      ];
+
+      const transportLabel = modes.join(" and ");
+
+      reply = `Here are the available ${transportLabel} options for your trip. Please select an option or skip for now.`;
+    }
 
     const conversationHistory: ChatMessage[] = [...(result.conversationHistory ?? [])];
 
@@ -323,6 +437,18 @@ export class AIPlanningService {
           }
         : null,
     };
+  }
+
+  public async skipPublicTransport(threadId: string): Promise<ChatMessage[]> {
+    const trip = await this._tripRepository.findByThreadId(threadId);
+
+    if (!trip) {
+      throw new AppError(STATUS_CODES.NOT_FOUND, "Trip not found.");
+    }
+
+    const result = await this._tripGraphService.skipPublicTransport(threadId);
+
+    return result.conversationHistory ?? [];
   }
 
   /*
