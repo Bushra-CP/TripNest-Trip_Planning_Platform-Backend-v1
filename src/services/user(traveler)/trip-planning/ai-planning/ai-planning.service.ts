@@ -451,6 +451,26 @@ export class AIPlanningService {
     return result.conversationHistory ?? [];
   }
 
+  public async confirmPublicTransport(threadId: string): Promise<ChatMessage[]> {
+    const trip = await this._tripRepository.findByThreadId(threadId);
+
+    if (!trip) {
+      throw new Error("Trip not found.");
+    }
+
+    const confirmationMessage =
+      trip.tripMode === "group"
+        ? "Your transportation details have been added to the Ledger for one passenger. You can update the passenger count and manage expense splitting anytime from the Ledger tab."
+        : "Your transportation details have been added to the Ledger for one passenger. You can update the passenger count and total cost anytime from the Ledger tab.";
+
+    const result = await this._tripGraphService.confirmPublicTransport(
+      threadId,
+      confirmationMessage,
+    );
+
+    return result.conversationHistory ?? [];
+  }
+
   /*
    * Extract only the route, date and transport modes.
    * Full transport options are not stored in conversation history.

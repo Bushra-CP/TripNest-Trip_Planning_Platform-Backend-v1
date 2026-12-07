@@ -245,7 +245,7 @@ export class TripExpenseService implements ITripExpenseService {
             source: data.source ?? null,
             details: data.details ?? {},
             pricePerPassenger: data.pricePerPassenger ?? null,
-            passengerCount: data.passengerCount ?? 1,
+            passengerCount: data.pricePerPassenger != null ? (data.passengerCount ?? 1) : null,
             splitType: data.splitType,
             ...this.convertMemberReferences(data),
           },

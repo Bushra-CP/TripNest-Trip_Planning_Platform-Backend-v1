@@ -52,6 +52,9 @@ export interface TripGraphState {
   // Indicates whether the user skipped public transportation options.
   skipPublicTransport: boolean;
 
+  // Confirmation message for a saved public transportation expense.
+  publicTransportConfirmationMessage: string | null;
+
   // Trip title
   title: string | null;
 
@@ -226,6 +229,8 @@ export const tripGraphStateSchema = {
     }),
 
   skipPublicTransport: z.boolean().default(false),
+
+  publicTransportConfirmationMessage: z.string().nullable().default(null),
 
   title: z.string().nullable().default(null),
 
