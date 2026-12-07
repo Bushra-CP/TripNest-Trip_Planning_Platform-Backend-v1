@@ -66,7 +66,7 @@ const tripExpenseSchema = new Schema<ITripExpense>(
     pricePerPassenger: {
       type: Number,
       default: null,
-      min: 0,
+      min: 0.01,
     },
 
     passengerCount: {
@@ -120,7 +120,7 @@ const tripExpenseSchema = new Schema<ITripExpense>(
         amount: {
           type: Number,
           required: true,
-          min: 0,
+          min: 0.01,
         },
       },
     ],

@@ -220,10 +220,16 @@ export const createTripGraph = (
           return "skipPublicTransport";
         }
 
+        if (state.publicTransportConfirmationMessage) {
+          console.log("[Trip Graph] Public transportation confirmation detected.");
+          return "publicTransportConfirmation";
+        }
+
         return "normalPlanning";
       },
       {
         skipPublicTransport: "generateResponse",
+        publicTransportConfirmation: "generateResponse",
         normalPlanning: "detectTransportationIntent",
       },
     )

@@ -260,4 +260,38 @@ export class TripGraphService {
 
     return result as TripGraphState;
   }
+
+  /**
+   * Continue trip planning after public transportation is confirmed.
+   */
+  public async confirmPublicTransport(
+    threadId: string,
+    confirmationMessage: string,
+  ): Promise<TripGraphState> {
+    await this.checkpointerInitialization;
+
+    // Retrieve the existing conversation state.
+    const state = await this.getState(threadId);
+
+    if (!state) {
+      throw new Error("Trip planning state not found.");
+    }
+
+    // Invoke the graph with the transportation confirmation.
+    const result = await this.graph.invoke(
+      {
+        userMessage: state.userMessage,
+        threadId: state.threadId,
+        tripId: state.tripId,
+        publicTransportConfirmationMessage: confirmationMessage,
+      },
+      {
+        configurable: {
+          thread_id: threadId,
+        },
+      },
+    );
+
+    return result as TripGraphState;
+  }
 }

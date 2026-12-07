@@ -10,12 +10,16 @@ import { ITripExpenseService } from "@/interfaces/IServices/user(traveler)/trip-
 import { TripExpenseCategory } from "@/interfaces/IModel/trip-planning/trip-expense.model.interface";
 
 import { ResponseHandler } from "@/shared/http/responseHandler";
+import { AIPlanningService } from "@/services/user(traveler)/trip-planning/ai-planning/ai-planning.service";
 
 @injectable()
 export class TripExpenseController {
   constructor(
     @inject(TYPES.TripExpenseService)
     private readonly _tripExpenseService: ITripExpenseService,
+
+    @inject(TYPES.AIPlanningService)
+    private readonly _aiPlanningService: AIPlanningService,
   ) {}
 
   // Add expense
@@ -77,6 +81,17 @@ export class TripExpenseController {
         pricePerPassenger,
         passengerCount,
       });
+
+      if (category === "PUBLIC_TRANSPORT") {
+        const conversationHistory = await this._aiPlanningService.confirmPublicTransport(threadId);
+
+        ResponseHandler.success(res, STATUS_CODES.CREATED, "Trip expense added successfully", {
+          expense,
+          conversationHistory,
+        });
+
+        return;
+      }
 
       ResponseHandler.success(
         res,

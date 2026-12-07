@@ -764,6 +764,31 @@ any previous transportation search request.
 
 
 ==================================================
+PUBLIC TRANSPORT CONFIRMATION
+==================================================
+
+PUBLIC TRANSPORT CONFIRMATION MESSAGE:
+${state.publicTransportConfirmationMessage ?? "NONE"}
+
+If a PUBLIC TRANSPORT CONFIRMATION MESSAGE is provided:
+
+1. The expense confirmation will be added separately to your response.
+   Do NOT acknowledge or repeat the expense confirmation yourself.
+
+2. Continue the conversation naturally using CURRENT TRIP STATE.
+
+3. If trip information is missing, ask the next relevant question.
+
+4. Do not ask the user to select transportation again.
+
+5. Do not repeat requirement extraction.
+
+6. Do not modify existing trip requirements.
+
+7. Keep the response concise.
+
+
+==================================================
 FINAL RESPONSE RULE
 ==================================================
 
@@ -797,17 +822,21 @@ Never expose internal system processes.
         "human",
         state.skipPublicTransport
           ? "I have chosen to skip the public transportation options for now. Please continue helping me plan my trip using the trip details already available."
-          : state.userMessage,
+          : state.publicTransportConfirmationMessage
+            ? "The user has confirmed their public transportation selection. Please continue helping them plan their trip using the existing trip requirements."
+            : state.userMessage,
       ],
     ]);
 
     /*
      * Add the current conversation to the graph state.
      */
+    const confirmationMessage = state.publicTransportConfirmationMessage;
+
     const assistantMessage: ChatMessage = {
       id: crypto.randomUUID(),
       role: "assistant",
-      content: response.text,
+      content: confirmationMessage ? `${confirmationMessage}\n\n${response.text}` : response.text,
     };
 
     if (!state.skipPublicTransport && state.ragSources.length > 0) {
@@ -849,6 +878,10 @@ Never expose internal system processes.
       } else {
         updatedConversationHistory.push(assistantMessage);
       }
+    } else if (confirmationMessage) {
+      // Confirmation is a button action, not a new user message.
+      // Append one combined assistant response.
+      updatedConversationHistory = [...state.conversationHistory, assistantMessage];
     } else {
       // Normal conversation history handling.
       updatedConversationHistory = [
@@ -876,6 +909,8 @@ Never expose internal system processes.
 
       // Reset the one-time skip action after handling it.
       skipPublicTransport: false,
+
+      publicTransportConfirmationMessage: null,
     };
   };
 };
