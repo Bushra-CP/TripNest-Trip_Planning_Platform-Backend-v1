@@ -18,4 +18,6 @@ export interface ITripVehicleRepository extends IBaseRepository<ITripVehicle> {
   findFinalSelectedByTripId(tripId: string): Promise<IPopulatedTripVehicle | null>;
 
   findByIdWithVehicle(tripVehicleId: string): Promise<IPopulatedTripVehicle | null>;
+
+  findByVehicleId(vehicleId: string): Promise<ITripVehicle[]>;
 }

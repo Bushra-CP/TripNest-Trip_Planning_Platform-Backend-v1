@@ -14,7 +14,7 @@ export class TripExtractionService {
 
   constructor() {
     this.model = new ChatGroq({
-      apiKey: env.GROQ_API_KEY,
+      apiKey: env.GROQ_API_KEY3,
       model: env.GROQ_MODEL,
       temperature: 0,
       maxRetries: 3,
