@@ -30,6 +30,7 @@ import { ItineraryModificationBuilderService } from "../../itinerary/itinerary-m
 
 import type { IItineraryService } from "@/interfaces/IServices/user(traveler)/trip-planning/itinerary.service.interface";
 import { ItineraryScheduleService } from "../../itinerary/itinerary-schedule.service";
+import { TransportationIntentService } from "../../trip-cost/public-transport/transportation-intent.service";
 
 @injectable()
 export class TripGraphService {
@@ -94,9 +95,12 @@ export class TripGraphService {
     @inject(TYPES.ItineraryModificationFeasibilityService)
     private readonly _itineraryModificationFeasibilityService: ItineraryModificationFeasibilityService,
 
-    // Newly added modification builder service.
     @inject(TYPES.ItineraryModificationBuilderService)
     private readonly _itineraryModificationBuilderService: ItineraryModificationBuilderService,
+
+    // Transportation intent service.
+    @inject(TYPES.TransportationIntentService)
+    private readonly _transportationIntentService: TransportationIntentService,
   ) {
     /*
      * The LangGraph checkpointer stores the graph state after each
@@ -139,6 +143,9 @@ export class TripGraphService {
       this._itineraryService,
       this._itineraryModificationFeasibilityService,
       this._itineraryModificationBuilderService,
+
+      // Transportation intent service.
+      this._transportationIntentService,
 
       // Checkpointer.
       this.checkpointer,
@@ -224,5 +231,33 @@ export class TripGraphService {
         conversationHistory,
       },
     );
+  }
+
+  public async skipPublicTransport(threadId: string): Promise<TripGraphState> {
+    await this.checkpointerInitialization;
+
+    // Retrieve the existing conversation state.
+    const state = await this.getState(threadId);
+
+    if (!state) {
+      throw new Error("Trip planning state not found.");
+    }
+
+    // Invoke the graph with the skip action.
+    const result = await this.graph.invoke(
+      {
+        userMessage: state.userMessage,
+        threadId: state.threadId,
+        tripId: state.tripId,
+        skipPublicTransport: true,
+      },
+      {
+        configurable: {
+          thread_id: threadId,
+        },
+      },
+    );
+
+    return result as TripGraphState;
   }
 }

@@ -18,6 +18,7 @@ import {
 } from "@/dtos/user(traveler)/travel-planning/fuel-cost/public-transport.dto";
 
 import { IYaanmitraService } from "@/interfaces/trip-planning/trip-cost/yaanmitra.service.interface";
+import { TransportationMode } from "./transportation-intent.service";
 
 @injectable()
 export class PublicTransportService implements IPublicTransportService {
@@ -32,7 +33,10 @@ export class PublicTransportService implements IPublicTransportService {
     private readonly _yaanmitraService: IYaanmitraService,
   ) {}
 
-  async getPublicTransportOptions(tripId: string): Promise<IPublicTransportResponse> {
+  async getPublicTransportOptions(
+    tripId: string,
+    requestedModes?: TransportationMode[],
+  ): Promise<IPublicTransportResponse> {
     // Check whether the trip exists.
     const trip = await this._tripRepository.findById(tripId);
 
@@ -63,7 +67,20 @@ export class PublicTransportService implements IPublicTransportService {
       };
     });
 
-    // Step 2: Resolve place IDs and fetch route options.
+    // Step 2: Determine which transport modes should be fetched.
+    let selectedModes: string[];
+
+    if (requestedModes !== undefined) {
+      // Use the modes explicitly requested by the user.
+      selectedModes = requestedModes.map((mode) => mode.toLowerCase());
+    } else {
+      // Preserve the existing behaviour using saved trip requirements.
+      const savedMode = requirements.travelMode?.trim().toLowerCase();
+
+      selectedModes = savedMode ? [savedMode] : [];
+    }
+
+    // Step 3: Resolve place IDs and fetch route options.
     const resolvedSegments = await Promise.all(
       segments.map(async (segment, index): Promise<IPublicTransportSegment> => {
         const [fromId, toId] = await Promise.all([
@@ -90,14 +107,12 @@ export class PublicTransportService implements IPublicTransportService {
           passengers: 1,
         });
 
-        // Step 3: Keep only options matching the selected travel mode.
-        const selectedMode = requirements.travelMode?.trim().toLowerCase();
-
-        const publicTransportModes = routeResponse.modes.filter(
-          (mode) => mode.mode.trim().toLowerCase() === selectedMode,
+        // Step 4: Keep only the requested transport modes.
+        const publicTransportModes = routeResponse.modes.filter((mode) =>
+          selectedModes.includes(mode.mode.trim().toLowerCase()),
         );
 
-        // Step 4: Convert the retrieved options into our application DTO format.
+        // Step 5: Convert the retrieved options into our application DTO format.
         const options: IPublicTransportOption[] = publicTransportModes.flatMap((mode) =>
           mode.options.map((option) => {
             const isPerPerson = option.pricePer === "person";
@@ -135,7 +150,7 @@ export class PublicTransportService implements IPublicTransportService {
           }),
         );
 
-        // Step 5: Prepare the final segment.
+        // Step 6: Prepare the final segment.
         return {
           from: segment.from,
           to: segment.to,

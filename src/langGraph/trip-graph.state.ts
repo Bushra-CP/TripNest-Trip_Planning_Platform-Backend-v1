@@ -3,12 +3,16 @@ import { z } from "zod";
 import type { TripRequirements } from "@/interfaces/trip-planning/trip.interfaces";
 import type { RoutePlanningResult } from "@/interfaces/trip-planning/route.interfaces";
 import type { ChatMessage, RagSource } from "@/interfaces/trip-planning/ai-planning.interfaces";
+
 import { KnowledgeChunkSearchResult } from "@/interfaces/IRepository/user(traveler)/trip-planning/knowledge-chunk-repo.interface";
+
 import {
   KNOWLEDGE_METADATA_FIELDS,
   KnowledgeMetadataFieldOrNull,
 } from "@/services/user(traveler)/trip-planning/ai-planning/knowledge-query-classifier.service";
+
 import { AcquiredKnowledge } from "@/services/user(traveler)/trip-planning/ai-planning/knowledge-acquisition.service";
+
 import {
   ConfirmationStatus,
   ItineraryAction,
@@ -16,12 +20,37 @@ import {
   PendingDurationChange,
   PendingItineraryChange,
 } from "@/interfaces/trip-planning/itinerary/itinerary.interfaces";
+
 import { IItineraryDay } from "@/interfaces/IModel/trip-planning/itinerary.model.interfaces";
+
 import { ModificationFeasibilityResult } from "@/services/user(traveler)/trip-planning/itinerary/itinerary-modification-feasibility.service";
+
+/* ---------------------------------------------------------
+   Transportation types
+--------------------------------------------------------- */
+
+export type TransportationMode = "BUS" | "TRAIN" | "FLIGHT";
+
+export type TransportationIntent = "SEARCH" | "NORMAL";
+
+export interface TransportationIntentResult {
+  intent: TransportationIntent;
+  modes: TransportationMode[];
+}
+
+/* ---------------------------------------------------------
+   Trip Graph State
+--------------------------------------------------------- */
 
 export interface TripGraphState {
   // User message
   userMessage: string;
+
+  // Transportation intent
+  transportationIntent: TransportationIntentResult;
+
+  // Indicates whether the user skipped public transportation options.
+  skipPublicTransport: boolean;
 
   // Trip title
   title: string | null;
@@ -105,9 +134,10 @@ export interface TripGraphState {
   }[];
 }
 
-/*
- * Zod schema for trip requirements.
- */
+/* ---------------------------------------------------------
+   Trip Requirements Schema
+--------------------------------------------------------- */
+
 export const tripRequirementsSchema = z.object({
   source: z.string().nullable(),
 
@@ -134,6 +164,10 @@ export const tripRequirementsSchema = z.object({
   additionalDetails: z.array(z.string()),
 });
 
+/* ---------------------------------------------------------
+   Itinerary Schemas
+--------------------------------------------------------- */
+
 const itineraryStopSchema = z.object({
   name: z.string(),
   description: z.string(),
@@ -150,10 +184,10 @@ const itineraryDaySchema = z.object({
   stops: z.array(itineraryStopSchema),
 });
 
-/*
- * Empty trip requirements used when a new
- * LangGraph thread is created.
- */
+/* ---------------------------------------------------------
+   Empty Trip Requirements
+--------------------------------------------------------- */
+
 const emptyTripRequirements = {
   title: null,
   source: null,
@@ -173,11 +207,25 @@ const emptyTripRequirements = {
   additionalDetails: [],
 };
 
-/*
- * LangGraph state schema.
- */
+/* ---------------------------------------------------------
+   LangGraph State Schema
+--------------------------------------------------------- */
+
 export const tripGraphStateSchema = {
   userMessage: z.string(),
+
+  // Transportation intent
+  transportationIntent: z
+    .object({
+      intent: z.enum(["SEARCH", "NORMAL"]),
+      modes: z.array(z.enum(["BUS", "TRAIN", "FLIGHT"])),
+    })
+    .default({
+      intent: "NORMAL",
+      modes: [],
+    }),
+
+  skipPublicTransport: z.boolean().default(false),
 
   title: z.string().nullable().default(null),
 

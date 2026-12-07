@@ -59,15 +59,6 @@ export const createGenerateResponseNode = () => {
     const isItineraryModifyRequest = state.itineraryRequested && state.itineraryAction === "MODIFY";
 
     /*
-     * Budget is intentionally treated slightly differently.
-     *
-     * It is useful for itinerary generation, but it should
-     * not become a hard blocker if the user does not have
-     * a budget.
-     */
-    //  const budgetMissing = state.tripRequirements.budget === null;
-
-    /*
      * Preferences are useful for itinerary generation,
      * but they are not part of the backend missingFields
      * calculation.
@@ -78,14 +69,12 @@ export const createGenerateResponseNode = () => {
      * Build a human-readable list of itinerary information
      * that is still missing.
      */
-
     const itineraryMissingInformation = [
       ...state.missingFields.filter((field) => field !== "budget" && field !== "startDate"),
-
       ...(preferencesMissing ? ["preferences"] : []),
     ];
 
-    //Remove duplicates.
+    // Remove duplicates.
     const uniqueItineraryMissingInformation = [...new Set(itineraryMissingInformation)];
 
     const response = await model.invoke([
@@ -618,6 +607,7 @@ ITINERARY CONFIRMED:
 
 ${isItineraryConfirmed ? "YES" : "NO"}
 
+
 ==================================================
 ITINERARY MISSING INFORMATION
 ==================================================
@@ -734,6 +724,46 @@ CONVERSATIONAL RULES
 
 
 ==================================================
+PUBLIC TRANSPORT SKIP
+==================================================
+
+PUBLIC TRANSPORT SKIP REQUEST:
+${state.skipPublicTransport ? "YES" : "NO"}
+
+If PUBLIC TRANSPORT SKIP REQUEST is YES:
+
+1. The user has chosen to skip the previously displayed
+   public transportation options.
+
+2. Acknowledge the user's decision naturally.
+
+3. Continue normal trip planning using CURRENT TRIP STATE.
+
+4. If trip information is missing, ask ONLY the next
+   relevant missing requirement question.
+
+5. Do not ask the user to select a transportation mode
+   again if the travel mode is already available in
+   CURRENT TRIP STATE.
+
+6. Do not modify, remove, or replace any existing
+   trip requirements.
+
+7. Do not search for transportation options again.
+
+8. Do not ask the user to select or confirm
+   transportation options again.
+
+9. If no relevant trip information is missing,
+   respond naturally without asking an unnecessary question.
+
+10. Keep the response concise.
+
+These instructions take priority over responding to
+any previous transportation search request.
+
+
+==================================================
 FINAL RESPONSE RULE
 ==================================================
 
@@ -763,7 +793,12 @@ the system explicitly provides a generated itinerary.
 Never expose internal system processes.
 `,
       ],
-      ["human", state.userMessage],
+      [
+        "human",
+        state.skipPublicTransport
+          ? "I have chosen to skip the public transportation options for now. Please continue helping me plan my trip using the trip details already available."
+          : state.userMessage,
+      ],
     ]);
 
     /*
@@ -775,21 +810,60 @@ Never expose internal system processes.
       content: response.text,
     };
 
-    if (state.ragSources.length > 0) {
+    if (!state.skipPublicTransport && state.ragSources.length > 0) {
       assistantMessage.ragSources = state.ragSources;
     }
 
-    const updatedConversationHistory = [
-      ...state.conversationHistory,
-      {
-        id: crypto.randomUUID(),
-        role: "user" as const,
-        content: state.userMessage,
-      },
-      assistantMessage,
-    ];
+    let updatedConversationHistory: ChatMessage[];
+
+    if (state.skipPublicTransport) {
+      // A button click is not a new user message.
+      updatedConversationHistory = [...state.conversationHistory];
+
+      // Find the latest assistant message containing transportation options.
+      let transportMessageIndex = -1;
+
+      for (let i = updatedConversationHistory.length - 1; i >= 0; i--) {
+        const message = updatedConversationHistory[i];
+
+        if (message && message.role === "assistant" && message.publicTransportContext) {
+          transportMessageIndex = i;
+          break;
+        }
+      }
+
+      if (transportMessageIndex !== -1) {
+        const transportMessage = updatedConversationHistory[transportMessageIndex];
+
+        if (transportMessage) {
+          const {
+            publicTransportContext: _publicTransportContext,
+            ...messageWithoutTransportContext
+          } = transportMessage;
+
+          updatedConversationHistory[transportMessageIndex] = {
+            ...messageWithoutTransportContext,
+            content: response.text,
+          };
+        }
+      } else {
+        updatedConversationHistory.push(assistantMessage);
+      }
+    } else {
+      // Normal conversation history handling.
+      updatedConversationHistory = [
+        ...state.conversationHistory,
+        {
+          id: crypto.randomUUID(),
+          role: "user" as const,
+          content: state.userMessage,
+        },
+        assistantMessage,
+      ];
+    }
 
     const isAwaitingItineraryConfirmation =
+      !state.skipPublicTransport &&
       state.itineraryRequested &&
       state.itineraryAction === "CREATE" &&
       uniqueItineraryMissingInformation.length === 0;
@@ -799,6 +873,9 @@ Never expose internal system processes.
       conversationHistory: updatedConversationHistory,
       ragSources: state.ragSources,
       confirmationStatus: isAwaitingItineraryConfirmation ? "PENDING" : state.confirmationStatus,
+
+      // Reset the one-time skip action after handling it.
+      skipPublicTransport: false,
     };
   };
 };

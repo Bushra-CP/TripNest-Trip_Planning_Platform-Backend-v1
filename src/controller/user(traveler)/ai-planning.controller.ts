@@ -108,4 +108,27 @@ export class AIPlanningController {
       next(error);
     }
   };
+
+  /**
+   * Skip public transportation options and continue trip planning.
+   */
+  skipPublicTransport = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const { threadId } = req.body;
+
+      if (typeof threadId !== "string" || threadId.trim().length === 0) {
+        ResponseHandler.error(res, STATUS_CODES.BAD_REQUEST, ErrorMessages.INVALID_THREAD_ID);
+        return;
+      }
+
+      const conversationHistory = await this._aiPlanningService.skipPublicTransport(threadId);
+
+      ResponseHandler.success(res, STATUS_CODES.OK, SuccessMessages.AI_RESPONSE_GENERATED, {
+        threadId,
+        conversationHistory,
+      });
+    } catch (error) {
+      next(error);
+    }
+  };
 }

@@ -31,6 +31,7 @@ import { createCheckRouteChangeNode } from "./nodes/check-route-change.node";
 import { createCalculateRouteNode } from "./nodes/calculate-route.node";
 import { createGenerateResponseNode } from "./nodes/generate-response.node";
 import { calculateTripStatus } from "./nodes/calculate-trip-status.node";
+import { createDetectTransportationIntentNode } from "./nodes/detect-transportation-intent.node";
 
 import { createRetrieveKnowledgeNode } from "./nodes/retrieve-knowledge.node";
 import { createRouteRequestNode } from "./nodes/route-request.node";
@@ -53,6 +54,7 @@ import { itineraryGenerationDecision } from "./itinerary-generation-decision";
 
 import { ItineraryScheduleService } from "@/services/user(traveler)/trip-planning/itinerary/itinerary-schedule.service";
 import { createDeleteItineraryNode } from "./nodes/delete-itinerary.node";
+import { TransportationIntentService } from "@/services/user(traveler)/trip-planning/trip-cost/public-transport/transportation-intent.service";
 
 const TripState = new StateSchema(tripGraphStateSchema);
 
@@ -79,8 +81,19 @@ export const createTripGraph = (
   itineraryModificationFeasibilityService: ItineraryModificationFeasibilityService,
   itineraryModificationBuilderService: ItineraryModificationBuilderService,
 
+  // Transportation intent service.
+  transportationIntentService: TransportationIntentService,
+
   checkpointer: MongoDBSaver,
 ) => {
+  // ============================================================
+  // TRANSPORTATION INTENT NODE
+  // ============================================================
+
+  const detectTransportationIntent = createDetectTransportationIntentNode(
+    transportationIntentService,
+  );
+
   // ============================================================
   // EXISTING TRIP-PLANNING NODES
   // ============================================================
@@ -161,6 +174,9 @@ export const createTripGraph = (
 
   const graph = new StateGraph(TripState)
 
+    // Transportation intent node.
+    .addNode("detectTransportationIntent", detectTransportationIntent)
+
     // Existing trip-planning nodes.
     .addNode("extractRequirements", extractRequirements)
     .addNode("resolveDate", resolveDate)
@@ -193,10 +209,46 @@ export const createTripGraph = (
     .addNode("generateResponse", generateResponse)
 
     // ============================================================
+    // TRANSPORTATION INTENT ROUTING
+    // ============================================================
+
+    .addConditionalEdges(
+      START,
+      (state) => {
+        if (state.skipPublicTransport) {
+          console.log("[Trip Graph] Public transportation skip request detected.");
+          return "skipPublicTransport";
+        }
+
+        return "normalPlanning";
+      },
+      {
+        skipPublicTransport: "generateResponse",
+        normalPlanning: "detectTransportationIntent",
+      },
+    )
+
+    .addConditionalEdges(
+      "detectTransportationIntent",
+      (state) => {
+        if (state.transportationIntent?.intent === "SEARCH") {
+          console.log("TRANSPORTATION SEARCH REQUEST DETECTED.");
+          return "transportationSearch";
+        }
+
+        console.log("NORMAL TRIP-PLANNING REQUEST. CONTINUING WORKFLOW.");
+        return "normalPlanning";
+      },
+      {
+        transportationSearch: END,
+        normalPlanning: "extractRequirements",
+      },
+    )
+
+    // ============================================================
     // MAIN WORKFLOW
     // ============================================================
 
-    .addEdge(START, "extractRequirements")
     .addEdge("extractRequirements", "resolveDate")
     .addEdge("resolveDate", "updateTripState")
     .addEdge("updateTripState", "calculateTripStatus")
@@ -247,22 +299,16 @@ export const createTripGraph = (
       },
       {
         checkFeasibility: "checkItineraryModificationFeasibility",
-
-        // Corrected mapping.
         continuePlanning: "checkRouteChange",
       },
     )
 
-    // Feasibility node returns the proposal and asks for confirmation.
     .addEdge("checkItineraryModificationFeasibility", END)
 
-    // Apply only after user confirmation.
     .addEdge("applyItineraryModification", END)
 
-    // Delete only after user confirmation.
     .addEdge("deleteItinerary", END)
 
-    // Answer clarification questions without changing the proposal.
     .addEdge("answerModificationClarification", END)
 
     // ============================================================
