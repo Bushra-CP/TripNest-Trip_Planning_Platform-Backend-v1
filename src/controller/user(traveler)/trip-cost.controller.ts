@@ -1,7 +1,7 @@
 import { TYPES } from "@/di/types";
 import { ErrorMessages, SuccessMessages } from "@/enums/messages.enum";
 import { STATUS_CODES } from "@/enums/status.codes.enum";
-import { ITripCostService } from "@/interfaces/trip-planning/trip-cost/trip-cost.service.interface";
+import { ITripCostService } from "@/interfaces/IServices/user(traveler)/trip-planning/trip-cost/trip-cost.service.interface";
 import { ResponseHandler } from "@/shared/http/responseHandler";
 import { NextFunction, Request, Response } from "express";
 

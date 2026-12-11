@@ -7,15 +7,15 @@ import { TripPlanningRoutes } from "@/routes/user(traveler)/trip-planning.routes
 import { IMessageService } from "@/interfaces/IServices/user(traveler)/IMessageService";
 import { MessageService } from "@/services/user(traveler)/trip-planning/message.service";
 import { MessageController } from "@/controller/user(traveler)/message.controller";
-import { IPublicTransportService } from "@/interfaces/trip-planning/trip-cost/public-transport.service.interface";
+import { IPublicTransportService } from "@/interfaces/IServices/user(traveler)/trip-planning/trip-cost/public-transport.service.interface";
 import { PublicTransportService } from "@/services/user(traveler)/trip-planning/trip-cost/public-transport/public-transport.service";
 import { YaanmitraService } from "@/services/user(traveler)/trip-planning/trip-cost/public-transport/yaanmitra.service";
 import { TripCostController } from "@/controller/user(traveler)/trip-cost.controller";
-import { IFuelPriceService } from "@/interfaces/trip-planning/trip-cost/fuel-price.service.interface";
-import { IYaanmitraService } from "@/interfaces/trip-planning/trip-cost/yaanmitra.service.interface";
+import { IFuelPriceService } from "@/interfaces/IServices/user(traveler)/trip-planning/trip-cost/fuel-price.service.interface";
+import { IYaanmitraService } from "@/interfaces/IServices/user(traveler)/trip-planning/trip-cost/yaanmitra.service.interface";
 import { EVChargingPriceService } from "@/services/user(traveler)/trip-planning/trip-cost/private transport/ev-charging-price.service";
-import { IEVChargingPriceService } from "@/interfaces/trip-planning/trip-cost/ev-charging-price.service.interface";
-import { ITripCostService } from "@/interfaces/trip-planning/trip-cost/trip-cost.service.interface";
+import { IEVChargingPriceService } from "@/interfaces/IServices/user(traveler)/trip-planning/trip-cost/ev-charging-price.service.interface";
+import { ITripCostService } from "@/interfaces/IServices/user(traveler)/trip-planning/trip-cost/trip-cost.service.interface";
 import { TripCostService } from "@/services/user(traveler)/trip-planning/trip-cost/private transport/trip-cost.service";
 import { FuelPriceService } from "@/services/user(traveler)/trip-planning/trip-cost/private transport/fuel-price.service";
 import { PublicTransportController } from "@/controller/user(traveler)/public-transport.controller";
@@ -30,6 +30,8 @@ import { IExpenseSettlementRepository } from "@/interfaces/IRepository/user(trav
 import { IExpenseSettlementService } from "@/interfaces/IServices/user(traveler)/trip-planning/expense-settlement.service.interface";
 import { ExpenseSettlementController } from "@/controller/user(traveler)/expense-settlement.controller";
 import { TransportationIntentService } from "@/services/user(traveler)/trip-planning/trip-cost/public-transport/transportation-intent.service";
+import { TerminalDiscoveryService } from "@/services/user(traveler)/trip-planning/trip-cost/public-transport/terminal-discovery.service";
+import { ITerminalDiscoveryService } from "@/interfaces/IServices/user(traveler)/trip-planning/trip-cost/terminal-discovery.service.interface";
 
 export function registerTripPlanning(container: Container): void {
   container.bind<IRoomService>(TYPES.RoomService).to(RoomService);
@@ -64,6 +66,8 @@ export function registerTripPlanning(container: Container): void {
     .to(ExpenseSettlementService)
     .inSingletonScope();
   container.bind(TYPES.ExpenseSettlementController).to(ExpenseSettlementController);
-
   container.bind(TYPES.TransportationIntentService).to(TransportationIntentService);
+  container
+    .bind<ITerminalDiscoveryService>(TYPES.TerminalDiscoveryService)
+    .to(TerminalDiscoveryService);
 }

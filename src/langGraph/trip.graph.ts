@@ -55,6 +55,10 @@ import { itineraryGenerationDecision } from "./itinerary-generation-decision";
 import { ItineraryScheduleService } from "@/services/user(traveler)/trip-planning/itinerary/itinerary-schedule.service";
 import { createDeleteItineraryNode } from "./nodes/delete-itinerary.node";
 import { TransportationIntentService } from "@/services/user(traveler)/trip-planning/trip-cost/public-transport/transportation-intent.service";
+import { createResolveTransportationSearchNode } from "./nodes/resolve-transportation-search.node";
+import { ITerminalDiscoveryService } from "@/interfaces/IServices/user(traveler)/trip-planning/trip-cost/terminal-discovery.service.interface";
+import { createDiscoverTerminalsNode } from "./nodes/discover-terminals.node";
+import { selectTerminalsNode } from "./nodes/select-terminals.node";
 
 const TripState = new StateSchema(tripGraphStateSchema);
 
@@ -81,22 +85,24 @@ export const createTripGraph = (
   itineraryModificationFeasibilityService: ItineraryModificationFeasibilityService,
   itineraryModificationBuilderService: ItineraryModificationBuilderService,
 
-  // Transportation intent service.
+  // Transportation services.
   transportationIntentService: TransportationIntentService,
+  terminalDiscoveryService: ITerminalDiscoveryService,
 
   checkpointer: MongoDBSaver,
 ) => {
-  // ============================================================
   // TRANSPORTATION INTENT NODE
-  // ============================================================
-
   const detectTransportationIntent = createDetectTransportationIntentNode(
     transportationIntentService,
   );
 
-  // ============================================================
-  // EXISTING TRIP-PLANNING NODES
-  // ============================================================
+  const resolveTransportationSearch = createResolveTransportationSearchNode(
+    transportationIntentService,
+  );
+
+  const discoverTerminals = createDiscoverTerminalsNode(terminalDiscoveryService);
+
+  const selectTerminals = selectTerminalsNode;
 
   const extractRequirements = createExtractRequirementsNode(tripExtractionService);
 
@@ -177,6 +183,11 @@ export const createTripGraph = (
     // Transportation intent node.
     .addNode("detectTransportationIntent", detectTransportationIntent)
 
+    .addNode("resolveTransportationSearch", resolveTransportationSearch)
+
+    .addNode("discoverTerminals", discoverTerminals)
+    .addNode("selectTerminals", selectTerminals)
+
     // Existing trip-planning nodes.
     .addNode("extractRequirements", extractRequirements)
     .addNode("resolveDate", resolveDate)
@@ -237,19 +248,51 @@ export const createTripGraph = (
     .addConditionalEdges(
       "detectTransportationIntent",
       (state) => {
-        if (state.transportationIntent?.intent === "SEARCH") {
-          console.log("TRANSPORTATION SEARCH REQUEST DETECTED.");
+        // Continue an existing transportation search
+        // when the user is answering a missing-location question.
+        if (state.transportationSearch.status === "NEEDS_INPUT") {
+          console.log("[Trip Graph] Continuing pending transportation search.");
+
           return "transportationSearch";
         }
 
-        console.log("NORMAL TRIP-PLANNING REQUEST. CONTINUING WORKFLOW.");
+        if (state.transportationIntent?.intent === "SEARCH") {
+          console.log("[Trip Graph] Transportation search detected.");
+
+          return "transportationSearch";
+        }
+
+        console.log("[Trip Graph] Normal trip-planning request.");
+
         return "normalPlanning";
       },
       {
-        transportationSearch: END,
+        transportationSearch: "resolveTransportationSearch",
         normalPlanning: "extractRequirements",
       },
     )
+
+    .addConditionalEdges(
+      "resolveTransportationSearch",
+      (state) => {
+        if (state.transportationSearch.status === "READY") {
+          console.log("[Trip Graph] Locations resolved. Discovering terminals.");
+
+          return "discoverTerminals";
+        }
+
+        console.log("[Trip Graph] Missing transportation locations.");
+
+        return "end";
+      },
+      {
+        discoverTerminals: "discoverTerminals",
+        end: END,
+      },
+    )
+
+    .addEdge("discoverTerminals", "selectTerminals")
+    .addEdge("selectTerminals", END)
 
     // ============================================================
     // MAIN WORKFLOW

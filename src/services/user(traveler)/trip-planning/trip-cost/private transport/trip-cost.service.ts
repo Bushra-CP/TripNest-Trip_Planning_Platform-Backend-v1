@@ -2,14 +2,14 @@ import { inject, injectable } from "inversify";
 import { ITripRepository } from "@/interfaces/IRepository/user(traveler)/trip-planning/trip.repository.interface";
 import { ITripRouteRepository } from "@/interfaces/IRepository/user(traveler)/trip-planning/trip-route.repository.interface";
 import { TYPES } from "@/di/types";
-import { ITripCostService } from "@/interfaces/trip-planning/trip-cost/trip-cost.service.interface";
+import { ITripCostService } from "@/interfaces/IServices/user(traveler)/trip-planning/trip-cost/trip-cost.service.interface";
 import { ITripVehicleRepository } from "@/interfaces/IRepository/user(traveler)/trip-planning/trip-vehicle-repo.interface";
 import {
   FuelPriceType,
   IFuelPrice,
   IFuelPriceService,
-} from "@/interfaces/trip-planning/trip-cost/fuel-price.service.interface";
-import { IEVChargingPriceService } from "@/interfaces/trip-planning/trip-cost/ev-charging-price.service.interface";
+} from "@/interfaces/IServices/user(traveler)/trip-planning/trip-cost/fuel-price.service.interface";
+import { IEVChargingPriceService } from "@/interfaces/IServices/user(traveler)/trip-planning/trip-cost/ev-charging-price.service.interface";
 import { ITripCostResponse } from "@/dtos/user(traveler)/travel-planning/fuel-cost/trip-cost.dto";
 import { AppError } from "@/shared/errors/app.error";
 import { STATUS_CODES } from "@/enums/status.codes.enum";

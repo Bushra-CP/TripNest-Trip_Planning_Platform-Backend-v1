@@ -2,6 +2,7 @@ import { IPublicTransportResponse } from "@/dtos/user(traveler)/travel-planning/
 import { IItineraryDay } from "../IModel/trip-planning/itinerary.model.interfaces";
 import { RoutePlanningResult } from "./route.interfaces";
 import { TripRequirements } from "./trip.interfaces";
+import { ITerminal } from "@/dtos/user(traveler)/travel-planning/fuel-cost/terminal.dto";
 
 export type MessageRole = "user" | "assistant";
 
@@ -14,6 +15,22 @@ export interface PublicTransportMessageSegment {
 
 export interface PublicTransportMessageContext {
   segments: PublicTransportMessageSegment[];
+}
+
+export interface TerminalSelectionResponse {
+  status: "PENDING" | "COMPLETED";
+
+  source: {
+    city: string | null;
+    terminals: ITerminal[];
+    selectedTerminal: ITerminal | null;
+  };
+
+  destination: {
+    city: string | null;
+    terminals: ITerminal[];
+    selectedTerminal: ITerminal | null;
+  };
 }
 
 export interface ChatMessage {
@@ -38,6 +55,8 @@ export interface AIChatResult {
   route: RoutePlanningResult | null;
 
   publicTransport: IPublicTransportResponse | null;
+
+  terminalSelection?: TerminalSelectionResponse | null;
 
   // Sources used to generate the AI response.
   ragSources: RagSource[];

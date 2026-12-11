@@ -31,6 +31,13 @@ import { ItineraryModificationBuilderService } from "../../itinerary/itinerary-m
 import type { IItineraryService } from "@/interfaces/IServices/user(traveler)/trip-planning/itinerary.service.interface";
 import { ItineraryScheduleService } from "../../itinerary/itinerary-schedule.service";
 import { TransportationIntentService } from "../../trip-cost/public-transport/transportation-intent.service";
+import { ITerminalDiscoveryService } from "@/interfaces/IServices/user(traveler)/trip-planning/trip-cost/terminal-discovery.service.interface";
+import { Command } from "@langchain/langgraph";
+
+interface TerminalSelectionInput {
+  sourceTerminalId: string;
+  destinationTerminalId: string;
+}
 
 @injectable()
 export class TripGraphService {
@@ -101,6 +108,10 @@ export class TripGraphService {
     // Transportation intent service.
     @inject(TYPES.TransportationIntentService)
     private readonly _transportationIntentService: TransportationIntentService,
+
+    // Terminal discovery service.
+    @inject(TYPES.TerminalDiscoveryService)
+    private readonly _terminalDiscoveryService: ITerminalDiscoveryService,
   ) {
     /*
      * The LangGraph checkpointer stores the graph state after each
@@ -144,8 +155,9 @@ export class TripGraphService {
       this._itineraryModificationFeasibilityService,
       this._itineraryModificationBuilderService,
 
-      // Transportation intent service.
+      // Transportation services.
       this._transportationIntentService,
+      this._terminalDiscoveryService,
 
       // Checkpointer.
       this.checkpointer,
@@ -221,6 +233,8 @@ export class TripGraphService {
   ): Promise<void> {
     await this.checkpointerInitialization;
 
+    console.log("[Trip Graph] Updating conversation history checkpoint.");
+
     await this.graph.updateState(
       {
         configurable: {
@@ -231,6 +245,146 @@ export class TripGraphService {
         conversationHistory,
       },
     );
+  }
+
+  /**
+   * Resume transportation search after the user selects terminals.
+   */
+  public async resumeTerminalSelection(
+    threadId: string,
+    selection: TerminalSelectionInput,
+  ): Promise<TripGraphState> {
+    await this.checkpointerInitialization;
+
+    // Retrieve the current graph state.
+    const state = await this.getState(threadId);
+
+    const graphState = await this.graph.getState({
+      configurable: { thread_id: threadId },
+    });
+
+    console.log("[Terminal Selection] Graph checkpoint:", {
+      next: graphState.next,
+      tasks: graphState.tasks.map((task) => ({
+        id: task.id,
+        name: task.name,
+        interrupts: task.interrupts,
+      })),
+    });
+
+    const hasPendingInterrupt = graphState.tasks.some((task) => task.interrupts.length > 0);
+
+    if (!hasPendingInterrupt) {
+      throw new Error("No pending terminal selection interrupt found.");
+    }
+
+    if (!state) {
+      throw new Error("Trip planning state not found.");
+    }
+
+    // Ensure the graph is waiting for terminal selection.
+    if (state.terminalSelection.status !== "PENDING") {
+      throw new Error("Terminal selection is not pending.");
+    }
+
+    // Validate the selected terminal IDs.
+    const sourceTerminalExists = state.terminalSelection.sourceTerminals.some(
+      (terminal) => terminal.googlePlaceId === selection.sourceTerminalId,
+    );
+
+    const destinationTerminalExists = state.terminalSelection.destinationTerminals.some(
+      (terminal) => terminal.googlePlaceId === selection.destinationTerminalId,
+    );
+
+    if (!sourceTerminalExists || !destinationTerminalExists) {
+      throw new Error("Invalid terminal selection.");
+    }
+
+    console.log("[Trip Graph] Resuming terminal selection.");
+
+    // Resume the interrupted graph using the same thread ID.
+    const result = await this.graph.invoke(
+      new Command({
+        resume: selection,
+      }),
+      {
+        configurable: {
+          thread_id: threadId,
+        },
+      },
+    );
+
+    return result as TripGraphState;
+  }
+
+  /**
+   * Update selected terminals after the initial selection is completed.
+   * This is used when the user wants to retry transportation
+   * with the same or different terminals.
+   *
+   * @param {string} threadId
+   * @param {TerminalSelectionInput} selection
+   * @return {*}  {Promise<TripGraphState>}
+   * @memberof TripGraphService
+   */
+  public async updateTerminalSelection(
+    threadId: string,
+    selection: TerminalSelectionInput,
+  ): Promise<TripGraphState> {
+    await this.checkpointerInitialization;
+
+    // Retrieve the existing graph state.
+    const state = await this.getState(threadId);
+
+    if (!state) {
+      throw new Error("Trip planning state not found.");
+    }
+
+    // Ensure the initial terminal selection is already completed.
+    if (state.terminalSelection.status !== "COMPLETED") {
+      throw new Error("Terminal selection has not been completed.");
+    }
+
+    // Find the newly selected source terminal.
+    const selectedSourceTerminal = state.terminalSelection.sourceTerminals.find(
+      (terminal) => terminal.googlePlaceId === selection.sourceTerminalId,
+    );
+
+    // Find the newly selected destination terminal.
+    const selectedDestinationTerminal = state.terminalSelection.destinationTerminals.find(
+      (terminal) => terminal.googlePlaceId === selection.destinationTerminalId,
+    );
+
+    // Validate both selections.
+    if (!selectedSourceTerminal || !selectedDestinationTerminal) {
+      throw new Error("Invalid terminal selection.");
+    }
+
+    // Update the existing graph checkpoint.
+    await this.graph.updateState(
+      {
+        configurable: {
+          thread_id: threadId,
+        },
+      },
+      {
+        terminalSelection: {
+          ...state.terminalSelection,
+          selectedSourceTerminal,
+          selectedDestinationTerminal,
+          status: "COMPLETED",
+        },
+      },
+    );
+
+    // Return the updated graph state.
+    const updatedState = await this.getState(threadId);
+
+    if (!updatedState) {
+      throw new Error("Failed to retrieve updated terminal selection.");
+    }
+
+    return updatedState;
   }
 
   public async skipPublicTransport(threadId: string): Promise<TripGraphState> {
