@@ -103,6 +103,7 @@ export const TYPES = {
   ExpenseSettlementController: Symbol.for("ExpenseSettlementController"),
 
   TransportationIntentService: Symbol.for("TransportationIntentService"),
+  TerminalDiscoveryService: Symbol.for("TerminalDiscoveryService"),
 
   /* ==============================
    * SOCKET

@@ -1,5 +1,5 @@
 import { EV_TARIFFS } from "@/config/ev-tariff.config";
-import { IEVChargingPriceService } from "@/interfaces/trip-planning/trip-cost/ev-charging-price.service.interface";
+import { IEVChargingPriceService } from "@/interfaces/IServices/user(traveler)/trip-planning/trip-cost/ev-charging-price.service.interface";
 import { injectable } from "inversify";
 
 @injectable()

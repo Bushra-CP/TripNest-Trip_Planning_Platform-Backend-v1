@@ -95,6 +95,20 @@ export class TripPlanningRoutes {
       this._aiPlanningController.sendMessage.bind(this._aiPlanningController),
     );
 
+    // Select transportation terminals.
+    this.router.post(
+      "/trips/:threadId/transportation/select-terminals",
+      this._authenticateMiddleware.optionalAuthenticate,
+      this._aiPlanningController.selectTransportationTerminals.bind(this._aiPlanningController),
+    );
+
+    // Retry public transportation search.
+    this.router.post(
+      "/trips/:threadId/transportation/retry",
+      this._authenticateMiddleware.optionalAuthenticate,
+      this._aiPlanningController.retryTransportationSearch.bind(this._aiPlanningController),
+    );
+
     this.router.get(
       "/trip/:threadId",
       this._aiPlanningController.getPlanningState.bind(this._aiPlanningController),

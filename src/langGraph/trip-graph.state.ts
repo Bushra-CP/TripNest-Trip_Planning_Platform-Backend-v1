@@ -24,6 +24,8 @@ import {
 import { IItineraryDay } from "@/interfaces/IModel/trip-planning/itinerary.model.interfaces";
 
 import { ModificationFeasibilityResult } from "@/services/user(traveler)/trip-planning/itinerary/itinerary-modification-feasibility.service";
+import { ITerminal } from "@/dtos/user(traveler)/travel-planning/fuel-cost/terminal.dto";
+import { TransportationSearchState } from "@/interfaces/trip-planning/trip-cost/public-transportation.interfaces";
 
 /* ---------------------------------------------------------
    Transportation types
@@ -51,6 +53,18 @@ export interface TripGraphState {
 
   // Indicates whether the user skipped public transportation options.
   skipPublicTransport: boolean;
+
+  terminalSelection: {
+    sourceTerminals: ITerminal[];
+    destinationTerminals: ITerminal[];
+
+    selectedSourceTerminal: ITerminal | null;
+    selectedDestinationTerminal: ITerminal | null;
+
+    status: "NOT_STARTED" | "PENDING" | "COMPLETED";
+  };
+
+  transportationSearch: TransportationSearchState;
 
   // Confirmation message for a saved public transportation expense.
   publicTransportConfirmationMessage: string | null;
@@ -229,6 +243,50 @@ export const tripGraphStateSchema = {
     }),
 
   skipPublicTransport: z.boolean().default(false),
+
+  terminalSelection: z
+    .object({
+      sourceTerminals: z.array(z.any()).default([]),
+      destinationTerminals: z.array(z.any()).default([]),
+
+      selectedSourceTerminal: z.any().nullable().default(null),
+      selectedDestinationTerminal: z.any().nullable().default(null),
+
+      status: z.enum(["NOT_STARTED", "PENDING", "COMPLETED"]).default("NOT_STARTED"),
+    })
+    .default({
+      sourceTerminals: [],
+      destinationTerminals: [],
+      selectedSourceTerminal: null,
+      selectedDestinationTerminal: null,
+      status: "NOT_STARTED",
+    }),
+
+  transportationSearch: z
+    .object({
+      source: z.string().nullable().default(null),
+      destination: z.string().nullable().default(null),
+      travelDate: z.string().nullable().default(null),
+
+      sourceOrigin: z.enum(["USER_MESSAGE", "TRIP_REQUIREMENTS"]).nullable().default(null),
+
+      destinationOrigin: z.enum(["USER_MESSAGE", "TRIP_REQUIREMENTS"]).nullable().default(null),
+
+      travelDateOrigin: z.enum(["USER_MESSAGE", "TRIP_REQUIREMENTS"]).nullable().default(null),
+
+      status: z.enum(["NOT_STARTED", "READY", "NEEDS_INPUT"]).default("NOT_STARTED"),
+    })
+    .default({
+      source: null,
+      destination: null,
+      travelDate: null,
+
+      sourceOrigin: null,
+      destinationOrigin: null,
+      travelDateOrigin: null,
+
+      status: "NOT_STARTED",
+    }),
 
   publicTransportConfirmationMessage: z.string().nullable().default(null),
 

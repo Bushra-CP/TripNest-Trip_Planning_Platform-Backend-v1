@@ -48,6 +48,15 @@ export class TripVehicleService implements ITripVehicleService {
       throw new AppError(STATUS_CODES.NOT_FOUND, ErrorMessages.TRIP_NOT_FOUND);
     }
 
+    if (!trip?.ownerId) {
+      this._tripRepository.updateOne(
+        { _id: tripId },
+        {
+          ownerId: new Types.ObjectId(userId),
+        },
+      );
+    }
+
     const finalVehicle = await this._tripVehicleRepository.findRawFinalSelectedByTripId(tripId);
 
     if (trip.tripMode == "group" && finalVehicle) {

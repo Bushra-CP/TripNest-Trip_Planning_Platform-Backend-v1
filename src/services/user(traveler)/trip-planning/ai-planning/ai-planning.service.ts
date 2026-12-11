@@ -29,6 +29,12 @@ import { PublicTransportService } from "../trip-cost/public-transport/public-tra
 import type { TripRequirements } from "@/interfaces/trip-planning/trip.interfaces";
 
 import type { IPublicTransportResponse } from "@/dtos/user(traveler)/travel-planning/fuel-cost/public-transport.dto";
+import { TripGraphState } from "@/langGraph/trip-graph.state";
+
+interface TerminalSelectionInput {
+  sourceTerminalId: string;
+  destinationTerminalId: string;
+}
 
 @injectable()
 export class AIPlanningService {
@@ -69,7 +75,10 @@ export class AIPlanningService {
     let currentThreadId = threadId;
     let trip;
 
-    // Create a new trip and conversation thread for the first message.
+    // ============================================================
+    // CREATE OR RETRIEVE TRIP
+    // ============================================================
+
     if (!currentThreadId) {
       currentThreadId = this._uuidUtil.generate();
 
@@ -100,12 +109,18 @@ export class AIPlanningService {
       }
     }
 
-    // Retrieve the previously saved requirements.
+    // ============================================================
+    // RETRIEVE PREVIOUS REQUIREMENTS
+    // ============================================================
+
     const previousRequirements = await this._tripRequirementsRepository.findByTripId(
       trip._id.toString(),
     );
 
-    // Process the user's message through the trip planning graph.
+    // ============================================================
+    // PROCESS MESSAGE THROUGH LANGGRAPH
+    // ============================================================
+
     const result = await this._tripGraphService.processMessage(
       userMessage,
       currentThreadId,
@@ -116,47 +131,21 @@ export class AIPlanningService {
     // HANDLE EXPLICIT TRANSPORTATION SEARCH REQUESTS
     // ============================================================
 
-    if (result.transportationIntent?.intent === "SEARCH") {
-      console.log("[Public Transport] Explicit search request detected.");
+    const isTransportationSearch =
+      result.transportationIntent?.intent === "SEARCH" ||
+      result.transportationSearch.status === "NEEDS_INPUT" ||
+      result.terminalSelection.status === "PENDING";
 
-      const requestedModes = result.transportationIntent.modes;
+    if (isTransportationSearch) {
+      console.log("[Public Transport] Transportation search detected.");
 
-      console.log("[Public Transport] Requested modes:", requestedModes);
+      console.log("[Public Transport] Search details:", result.transportationSearch);
 
-      let publicTransportOptions: IPublicTransportResponse | null = null;
+      console.log("[Public Transport] Terminal selection status:", result.terminalSelection.status);
 
       let reply: string;
 
-      try {
-        publicTransportOptions = await this._publicTransportService.getPublicTransportOptions(
-          trip._id.toString(),
-          requestedModes,
-        );
-
-        const hasAvailableOptions = publicTransportOptions.segments.some(
-          (segment) => segment.options.length > 0,
-        );
-
-        reply = hasAvailableOptions
-          ? "Here are the public transportation options available for your trip."
-          : "I couldn't find available transportation options for your selected route. You can try another travel mode or search again later.";
-
-        console.log(
-          "[Public Transport] SEARCH RESPONSE:",
-          JSON.stringify(publicTransportOptions, null, 2),
-        );
-      } catch (error) {
-        console.error("[Public Transport] Search failed:", error);
-
-        reply = "I couldn't retrieve the transportation options right now. Please try again later.";
-      }
-
-      // Create lightweight context for restoring transport options.
-      const publicTransportContext = publicTransportOptions
-        ? this.createPublicTransportContext(publicTransportOptions)
-        : undefined;
-
-      // Restore the conversation history returned by LangGraph.
+      // Restore conversation history.
       const conversationHistory: ChatMessage[] = [...(result.conversationHistory ?? [])];
 
       // Add the current user message if it is not already present.
@@ -170,22 +159,53 @@ export class AIPlanningService {
         });
       }
 
-      // Add the assistant response.
+      // ------------------------------------------------------------
+      // CASE 1: SOURCE OR DESTINATION IS MISSING
+      // ------------------------------------------------------------
+
+      if (result.transportationSearch.status === "NEEDS_INPUT") {
+        console.log("[Public Transport] Waiting for missing transportation locations.");
+
+        reply = result.response || "Please provide your departure city and destination.";
+      }
+
+      // ------------------------------------------------------------
+      // CASE 2: TERMINAL DISCOVERY COMPLETED
+      // ------------------------------------------------------------
+      else if (result.terminalSelection.status === "PENDING") {
+        console.log("[Public Transport] Terminal candidates are ready for selection.");
+
+        reply =
+          "I found transportation terminals for your route. Please select your departure and arrival terminals.";
+      }
+
+      // ------------------------------------------------------------
+      // CASE 3: TERMINAL DISCOVERY DID NOT PRODUCE CANDIDATES
+      // ------------------------------------------------------------
+      else {
+        console.log("[Public Transport] Terminal discovery has not completed.");
+
+        reply =
+          result.response || "I couldn't discover terminals for this route. Please try again.";
+      }
+
+      // Add assistant response.
       conversationHistory.push({
         id: randomUUID(),
         role: "assistant",
         content: reply,
-        ...(publicTransportContext ? { publicTransportContext } : {}),
       });
 
-      // Persist conversation history.
-      await this._tripGraphService.updateConversationHistory(currentThreadId, conversationHistory);
+      // Temporarily disabled to test LangGraph interrupt.
+      // await this._tripGraphService.updateConversationHistory(
+      //   currentThreadId,
+      //   conversationHistory,
+      // );
 
-      console.log("[Public Transport] Search conversation saved successfully.");
+      console.log("[Public Transport] Search conversation prepared.");
 
-      // Return immediately.
-      // Do not run normal requirement persistence, itinerary saving,
-      // route persistence, or RAG ingestion for this search request.
+      // Return without executing normal trip-planning persistence.
+      // PublicTransportService will be called after terminal selection.
       return {
         reply,
         title: result.title,
@@ -195,7 +215,26 @@ export class AIPlanningService {
         canGenerateDraft: result.canGenerateDraft,
         routeChanged: result.routeChanged,
         route: result.route,
-        publicTransport: publicTransportOptions,
+
+        publicTransport: null,
+
+        terminalSelection:
+          result.terminalSelection.status === "PENDING"
+            ? {
+                status: "PENDING",
+                source: {
+                  city: result.transportationSearch.source,
+                  terminals: result.terminalSelection.sourceTerminals,
+                  selectedTerminal: null,
+                },
+                destination: {
+                  city: result.transportationSearch.destination,
+                  terminals: result.terminalSelection.destinationTerminals,
+                  selectedTerminal: null,
+                },
+              }
+            : null,
+
         ragSources: result.ragSources ?? [],
         conversationHistory,
         threadId: currentThreadId,
@@ -209,7 +248,9 @@ export class AIPlanningService {
     // ============================================================
 
     console.info("PREVIOUS TRIP REQUIREMENTS:", previousRequirements);
+
     console.info("TRIP STATE:", JSON.stringify(result.tripRequirements, null, 2));
+
     console.info("TITLE:", result.title);
 
     // Update the trip title when the graph provides one.
@@ -225,7 +266,10 @@ export class AIPlanningService {
       requirements: result.tripRequirements,
     });
 
-    // Fetch public transport options only when relevant requirements change.
+    // ============================================================
+    // FETCH PUBLIC TRANSPORT WHEN REQUIREMENTS CHANGE
+    // ============================================================
+
     let publicTransportOptions: IPublicTransportResponse | null = null;
 
     if (this.shouldFetchPublicTransport(previousRequirements, result.tripRequirements)) {
@@ -248,12 +292,15 @@ export class AIPlanningService {
       }
     }
 
-    // Create lightweight context for conversation persistence.
+    // Create context for conversation persistence.
     const publicTransportContext = publicTransportOptions
       ? this.createPublicTransportContext(publicTransportOptions)
       : undefined;
 
-    // Persist the route only when the graph provides one.
+    // ============================================================
+    // PERSIST ROUTE
+    // ============================================================
+
     if (result.route) {
       await this._tripRouteService.saveRoute({
         tripId: trip._id.toString(),
@@ -262,6 +309,10 @@ export class AIPlanningService {
     }
 
     let reply = result.response;
+
+    // ============================================================
+    // HANDLE AVAILABLE PUBLIC TRANSPORT OPTIONS
+    // ============================================================
 
     const hasTransportOptions = publicTransportOptions?.segments.some(
       (segment) => segment.options.length > 0,
@@ -287,9 +338,10 @@ export class AIPlanningService {
 
     console.log("result.generatedItinerary:", result.generatedItinerary);
 
-    /*
-     * Save an itinerary only when this graph invocation generated one.
-     */
+    // ============================================================
+    // SAVE GENERATED ITINERARY
+    // ============================================================
+
     if (result.itineraryGeneratedNow && result.generatedItinerary) {
       const savedItinerary = await this._itineraryService.saveItinerary({
         tripId: trip._id.toString(),
@@ -317,12 +369,10 @@ export class AIPlanningService {
         "Your itinerary is ready! You can view it in the Itinerary tab. If you'd like any changes, just tell me here!";
     }
 
-    /*
-     * Ensure this turn is represented in conversation history.
-     *
-     * Some graph nodes append the user and assistant messages themselves.
-     * Other nodes may only return a response.
-     */
+    // ============================================================
+    // UPDATE CONVERSATION HISTORY
+    // ============================================================
+
     const lastMessage = conversationHistory[conversationHistory.length - 1];
 
     const previousMessage = conversationHistory[conversationHistory.length - 2];
@@ -333,7 +383,7 @@ export class AIPlanningService {
       previousMessage.content === userMessage;
 
     if (currentTurnAlreadyHasAssistantResponse) {
-      // Preserve the existing assistant message and its metadata.
+      // Preserve existing assistant message and metadata.
       conversationHistory[conversationHistory.length - 1] = {
         ...lastMessage,
         content: reply,
@@ -358,18 +408,20 @@ export class AIPlanningService {
         role: "assistant",
         content: reply,
 
-        ...(result.ragSources.length > 0 ? { ragSources: result.ragSources } : {}),
+        ...(result.ragSources?.length ? { ragSources: result.ragSources } : {}),
 
         ...(publicTransportContext ? { publicTransportContext } : {}),
       });
     }
 
-    /*
-     * Save history for every response type.
-     */
+    // Persist conversation history.
     await this._tripGraphService.updateConversationHistory(currentThreadId, conversationHistory);
 
     console.log("PERSISTED CONVERSATION HISTORY:", JSON.stringify(conversationHistory, null, 2));
+
+    // ============================================================
+    // RETURN NORMAL TRIP-PLANNING RESPONSE
+    // ============================================================
 
     return {
       reply,
@@ -381,7 +433,8 @@ export class AIPlanningService {
       routeChanged: result.routeChanged,
       route: result.route,
       publicTransport: publicTransportOptions,
-      ragSources: result.ragSources,
+      terminalSelection: null,
+      ragSources: result.ragSources ?? [],
       conversationHistory,
       threadId: currentThreadId,
       tripId: trip._id.toString(),
@@ -412,6 +465,23 @@ export class AIPlanningService {
       JSON.stringify(state.conversationHistory, null, 2),
     );
 
+    const terminalSelection =
+      state.terminalSelection.status !== "NOT_STARTED"
+        ? {
+            status: state.terminalSelection.status,
+            source: {
+              city: state.transportationSearch.source,
+              terminals: state.terminalSelection.sourceTerminals,
+              selectedTerminal: state.terminalSelection.selectedSourceTerminal,
+            },
+            destination: {
+              city: state.transportationSearch.destination,
+              terminals: state.terminalSelection.destinationTerminals,
+              selectedTerminal: state.terminalSelection.selectedDestinationTerminal,
+            },
+          }
+        : null;
+
     return {
       reply: state.response,
       title: state.title,
@@ -424,6 +494,7 @@ export class AIPlanningService {
 
       // Confirmed transport restoration will be implemented separately.
       publicTransport: null,
+      terminalSelection,
 
       ragSources: state.ragSources ?? [],
       conversationHistory: state.conversationHistory ?? [],
@@ -449,6 +520,136 @@ export class AIPlanningService {
     const result = await this._tripGraphService.skipPublicTransport(threadId);
 
     return result.conversationHistory ?? [];
+  }
+
+  //Resume transportation search after terminal selection.
+  public async selectTransportationTerminals(
+    threadId: string,
+    selection: TerminalSelectionInput,
+  ): Promise<AIChatResult> {
+    // Retrieve the trip.
+    const trip = await this._tripRepository.findByThreadId(threadId);
+
+    if (!trip) {
+      throw new AppError(STATUS_CODES.NOT_FOUND, ErrorMessages.TRIP_NOT_FOUND);
+    }
+
+    console.log("[Public Transport] Resuming terminal selection.");
+
+    // Resume the interrupted LangGraph workflow.
+    const result = await this._tripGraphService.resumeTerminalSelection(threadId, selection);
+
+    // Verify that terminal selection is complete.
+    if (result.terminalSelection.status !== "COMPLETED") {
+      throw new Error("Terminal selection could not be completed.");
+    }
+
+    // Fetch transportation options using the selected terminals.
+    return this.fetchTransportationOptions(threadId, trip._id.toString(), result);
+  }
+
+  public async retryTransportationSearch(
+    threadId: string,
+    selection: TerminalSelectionInput,
+  ): Promise<AIChatResult> {
+    // Retrieve the trip.
+    const trip = await this._tripRepository.findByThreadId(threadId);
+
+    if (!trip) {
+      throw new AppError(STATUS_CODES.NOT_FOUND, ErrorMessages.TRIP_NOT_FOUND);
+    }
+
+    console.log("[Public Transport] Retrying transportation search.");
+
+    // Update the selected terminals in the existing graph checkpoint.
+    // This also supports retrying with the same terminal IDs.
+    const result = await this._tripGraphService.updateTerminalSelection(threadId, selection);
+
+    // Fetch transportation options using the updated selection.
+    return this.fetchTransportationOptions(threadId, trip._id.toString(), result);
+  }
+
+  private async fetchTransportationOptions(
+    threadId: string,
+    tripId: string,
+    result: TripGraphState,
+  ): Promise<AIChatResult> {
+    const selectedSourceTerminal = result.terminalSelection.selectedSourceTerminal;
+
+    const selectedDestinationTerminal = result.terminalSelection.selectedDestinationTerminal;
+
+    if (!selectedSourceTerminal || !selectedDestinationTerminal) {
+      throw new Error("Selected terminals are missing.");
+    }
+
+    const requestedModes = result.transportationIntent?.modes ?? [];
+
+    if (requestedModes.length === 0) {
+      throw new Error("No transportation modes were selected.");
+    }
+
+    const searchRequest = {
+      source: selectedSourceTerminal.city,
+      destination: selectedDestinationTerminal.city,
+      travelDate: result.transportationSearch.travelDate,
+    };
+
+    const publicTransportOptions = await this._publicTransportService.getPublicTransportOptions(
+      tripId,
+      requestedModes,
+      searchRequest,
+    );
+
+    const hasAvailableOptions = publicTransportOptions.segments.some(
+      (segment) => segment.options.length > 0,
+    );
+
+    const reply = hasAvailableOptions
+      ? "Here are the public transportation options available for your selected route."
+      : "I couldn't find available transportation options for your selected route. You can try another travel mode or search again later.";
+
+    const publicTransportContext = this.createPublicTransportContext(publicTransportOptions);
+
+    const conversationHistory: ChatMessage[] = [...(result.conversationHistory ?? [])];
+
+    conversationHistory.push({
+      id: randomUUID(),
+      role: "assistant",
+      content: reply,
+      ...(publicTransportContext ? { publicTransportContext } : {}),
+    });
+
+    await this._tripGraphService.updateConversationHistory(threadId, conversationHistory);
+
+    return {
+      reply,
+      title: result.title,
+      requirements: result.tripRequirements,
+      missingFields: result.missingFields,
+      isComplete: result.isComplete,
+      canGenerateDraft: result.canGenerateDraft,
+      routeChanged: result.routeChanged,
+      route: result.route,
+      publicTransport: publicTransportOptions,
+      terminalSelection: {
+        status: "COMPLETED",
+        source: {
+          city: result.transportationSearch.source,
+          terminals: result.terminalSelection.sourceTerminals,
+          selectedTerminal: selectedSourceTerminal,
+        },
+        destination: {
+          city: result.transportationSearch.destination,
+          terminals: result.terminalSelection.destinationTerminals,
+          selectedTerminal: selectedDestinationTerminal,
+        },
+      },
+      ragSources: result.ragSources ?? [],
+      conversationHistory,
+      threadId,
+      tripId,
+      generatedItinerary: null,
+    };
   }
 
   public async confirmPublicTransport(threadId: string): Promise<ChatMessage[]> {

@@ -53,6 +53,7 @@ export class AIPlanningController {
         routeChanged: result.routeChanged,
         route: result.route,
         publicTransport: result.publicTransport,
+        terminalSelection: result.terminalSelection,
         ragSources: result.ragSources,
         generatedItinerary: result.generatedItinerary,
       });
@@ -103,6 +104,122 @@ export class AIPlanningController {
         canGenerateDraft: result.canGenerateDraft,
         route: result.route,
         generatedItinerary: result.generatedItinerary,
+        terminalSelection: result.terminalSelection,
+      });
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  /**
+   * Select departure and arrival terminals.
+   */
+  selectTransportationTerminals = async (
+    req: Request,
+    res: Response,
+    next: NextFunction,
+  ): Promise<void> => {
+    try {
+      console.log("reached to selectTransportationTerminals");
+
+      const { threadId } = req.params;
+
+      const { sourceTerminalId, destinationTerminalId } = req.body;
+
+      if (!threadId || Array.isArray(threadId) || threadId.trim().length === 0) {
+        ResponseHandler.error(res, STATUS_CODES.BAD_REQUEST, ErrorMessages.INVALID_THREAD_ID);
+        return;
+      }
+
+      if (
+        typeof sourceTerminalId !== "string" ||
+        !sourceTerminalId.trim() ||
+        typeof destinationTerminalId !== "string" ||
+        !destinationTerminalId.trim()
+      ) {
+        ResponseHandler.error(
+          res,
+          STATUS_CODES.BAD_REQUEST,
+          "Valid source and destination terminal IDs are required.",
+        );
+        return;
+      }
+
+      const result = await this._aiPlanningService.selectTransportationTerminals(threadId, {
+        sourceTerminalId,
+        destinationTerminalId,
+      });
+
+      ResponseHandler.success(res, STATUS_CODES.OK, SuccessMessages.AI_RESPONSE_GENERATED, {
+        threadId: result.threadId,
+        tripId: result.tripId,
+        reply: result.reply,
+        requirements: result.requirements,
+        missingFields: result.missingFields,
+        isComplete: result.isComplete,
+        canGenerateDraft: result.canGenerateDraft,
+        routeChanged: result.routeChanged,
+        route: result.route,
+        publicTransport: result.publicTransport,
+        terminalSelection: result.terminalSelection,
+        ragSources: result.ragSources,
+        conversationHistory: result.conversationHistory,
+      });
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  /**
+   * Retry public transportation search with the same or different terminals.
+   */
+  retryTransportationSearch = async (
+    req: Request,
+    res: Response,
+    next: NextFunction,
+  ): Promise<void> => {
+    try {
+      const { threadId } = req.params;
+      const { sourceTerminalId, destinationTerminalId } = req.body;
+
+      if (!threadId || Array.isArray(threadId) || threadId.trim().length === 0) {
+        ResponseHandler.error(res, STATUS_CODES.BAD_REQUEST, ErrorMessages.INVALID_THREAD_ID);
+        return;
+      }
+
+      if (
+        typeof sourceTerminalId !== "string" ||
+        !sourceTerminalId.trim() ||
+        typeof destinationTerminalId !== "string" ||
+        !destinationTerminalId.trim()
+      ) {
+        ResponseHandler.error(
+          res,
+          STATUS_CODES.BAD_REQUEST,
+          "Valid source and destination terminal IDs are required.",
+        );
+        return;
+      }
+
+      const result = await this._aiPlanningService.retryTransportationSearch(threadId, {
+        sourceTerminalId,
+        destinationTerminalId,
+      });
+
+      ResponseHandler.success(res, STATUS_CODES.OK, SuccessMessages.AI_RESPONSE_GENERATED, {
+        threadId: result.threadId,
+        tripId: result.tripId,
+        reply: result.reply,
+        requirements: result.requirements,
+        missingFields: result.missingFields,
+        isComplete: result.isComplete,
+        canGenerateDraft: result.canGenerateDraft,
+        routeChanged: result.routeChanged,
+        route: result.route,
+        publicTransport: result.publicTransport,
+        terminalSelection: result.terminalSelection,
+        ragSources: result.ragSources,
+        conversationHistory: result.conversationHistory,
       });
     } catch (error) {
       next(error);

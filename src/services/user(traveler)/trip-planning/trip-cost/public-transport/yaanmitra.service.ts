@@ -7,7 +7,7 @@ import {
   IYaanmitraResponse,
   IYaanmitraSearchParams,
   IYaanmitraService,
-} from "@/interfaces/trip-planning/trip-cost/yaanmitra.service.interface";
+} from "@/interfaces/IServices/user(traveler)/trip-planning/trip-cost/yaanmitra.service.interface";
 
 import { AppError } from "@/shared/errors/app.error";
 import { STATUS_CODES } from "@/enums/status.codes.enum";
