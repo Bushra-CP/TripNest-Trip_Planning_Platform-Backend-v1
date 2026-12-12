@@ -1,10 +1,6 @@
 import { TransportationIntentService } from "@/services/user(traveler)/trip-planning/trip-cost/public-transport/transportation-intent.service";
 import type { TripGraphState } from "../trip-graph.state";
 
-/**
- * Detect whether the user is explicitly requesting
- * public transportation options.
- */
 export const createDetectTransportationIntentNode = (
   transportationIntentService: TransportationIntentService,
 ) => {
@@ -15,12 +11,58 @@ export const createDetectTransportationIntentNode = (
 
     console.log("[Transportation Intent] Detected:", JSON.stringify(detectedIntent, null, 2));
 
-    const isPendingTransportationSearch = state.transportationSearch.status === "NEEDS_INPUT";
+    const isWaitingForRoute = state.transportationSearch.status === "NEEDS_INPUT";
 
-    const transportationIntent =
-      isPendingTransportationSearch && detectedIntent.intent === "NORMAL"
-        ? state.transportationIntent
-        : detectedIntent;
+    const hasResolvedRoute =
+      Boolean(state.transportationSearch.source) && Boolean(state.transportationSearch.destination);
+
+    const isWaitingForTerminals = hasResolvedRoute && state.terminalSelection.status === "PENDING";
+
+    if (detectedIntent.intent === "NORMAL") {
+      // Preserve the original transportation intent when
+      // the user is providing missing route information.
+      if (isWaitingForRoute) {
+        console.log(
+          "[Transportation Intent] Pending transportation search. Preserving previous intent:",
+          state.transportationIntent,
+        );
+
+        return {
+          transportationIntent: state.transportationIntent,
+        };
+      }
+
+      // Otherwise, treat this as a normal trip-planning message
+      // and clear stale terminal selection.
+      console.log(
+        "[Transportation Intent] Normal message detected. Clearing stale terminal selection.",
+      );
+
+      return {
+        transportationIntent: detectedIntent,
+
+        terminalSelection: {
+          sourceTerminals: [],
+          destinationTerminals: [],
+          selectedSourceTerminal: null,
+          selectedDestinationTerminal: null,
+          status: "NOT_STARTED",
+        },
+      };
+    }
+
+    let transportationIntent = detectedIntent;
+
+    // Preserve transportation intent only while waiting
+    // for the user to provide a missing route.
+    if (isWaitingForRoute && !hasResolvedRoute) {
+      transportationIntent = detectedIntent;
+    }
+
+    // Explicit transportation requests use the newly detected intent.
+    if (isWaitingForTerminals) {
+      transportationIntent = detectedIntent;
+    }
 
     console.log(
       "[Transportation Intent] Final intent:",

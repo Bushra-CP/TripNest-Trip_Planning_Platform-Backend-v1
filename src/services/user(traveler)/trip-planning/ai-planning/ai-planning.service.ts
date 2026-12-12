@@ -196,11 +196,14 @@ export class AIPlanningService {
         content: reply,
       });
 
-      // Temporarily disabled to test LangGraph interrupt.
-      // await this._tripGraphService.updateConversationHistory(
-      //   currentThreadId,
-      //   conversationHistory,
-      // );
+      // Persist conversation history only when there is no pending
+      // terminal-selection interrupt.
+      if (result.terminalSelection.status !== "PENDING") {
+        await this._tripGraphService.updateConversationHistory(
+          currentThreadId,
+          conversationHistory,
+        );
+      }
 
       console.log("[Public Transport] Search conversation prepared.");
 
@@ -267,37 +270,6 @@ export class AIPlanningService {
     });
 
     // ============================================================
-    // FETCH PUBLIC TRANSPORT WHEN REQUIREMENTS CHANGE
-    // ============================================================
-
-    let publicTransportOptions: IPublicTransportResponse | null = null;
-
-    if (this.shouldFetchPublicTransport(previousRequirements, result.tripRequirements)) {
-      try {
-        console.log("[Public Transport] Fetching updated transport options...");
-
-        publicTransportOptions = await this._publicTransportService.getPublicTransportOptions(
-          trip._id.toString(),
-        );
-
-        console.log(
-          "[Public Transport] RESPONSE:",
-          JSON.stringify(publicTransportOptions, null, 2),
-        );
-
-        console.log("[Public Transport] Options fetched successfully.");
-      } catch (error) {
-        // A transport API failure should not interrupt normal trip planning.
-        console.error("[Public Transport] Failed to fetch options:", error);
-      }
-    }
-
-    // Create context for conversation persistence.
-    const publicTransportContext = publicTransportOptions
-      ? this.createPublicTransportContext(publicTransportOptions)
-      : undefined;
-
-    // ============================================================
     // PERSIST ROUTE
     // ============================================================
 
@@ -309,28 +281,6 @@ export class AIPlanningService {
     }
 
     let reply = result.response;
-
-    // ============================================================
-    // HANDLE AVAILABLE PUBLIC TRANSPORT OPTIONS
-    // ============================================================
-
-    const hasTransportOptions = publicTransportOptions?.segments.some(
-      (segment) => segment.options.length > 0,
-    );
-
-    if (hasTransportOptions) {
-      const modes = [
-        ...new Set(
-          publicTransportOptions!.segments.flatMap((segment) =>
-            segment.options.map((option) => option.mode.toLowerCase()),
-          ),
-        ),
-      ];
-
-      const transportLabel = modes.join(" and ");
-
-      reply = `Here are the available ${transportLabel} options for your trip. Please select an option or skip for now.`;
-    }
 
     const conversationHistory: ChatMessage[] = [...(result.conversationHistory ?? [])];
 
@@ -387,8 +337,6 @@ export class AIPlanningService {
       conversationHistory[conversationHistory.length - 1] = {
         ...lastMessage,
         content: reply,
-
-        ...(publicTransportContext ? { publicTransportContext } : {}),
       };
     } else {
       const lastUserMessage = [...conversationHistory]
@@ -409,8 +357,6 @@ export class AIPlanningService {
         content: reply,
 
         ...(result.ragSources?.length ? { ragSources: result.ragSources } : {}),
-
-        ...(publicTransportContext ? { publicTransportContext } : {}),
       });
     }
 
@@ -432,7 +378,10 @@ export class AIPlanningService {
       canGenerateDraft: result.canGenerateDraft,
       routeChanged: result.routeChanged,
       route: result.route,
-      publicTransport: publicTransportOptions,
+
+      // Normal requirement updates should not return transport options.
+      publicTransport: null,
+
       terminalSelection: null,
       ragSources: result.ragSources ?? [],
       conversationHistory,

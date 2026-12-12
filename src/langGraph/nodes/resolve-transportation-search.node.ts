@@ -10,13 +10,10 @@ export const createResolveTransportationSearchNode = (
   return async (state: TripGraphState) => {
     console.log("[Trip Graph] Resolving transportation search details.");
 
-    // Check whether the user is answering a previous
-    // transportation search question.
     const isPendingSearch = state.transportationSearch.status === "NEEDS_INPUT";
 
     const previousSearch = isPendingSearch ? state.transportationSearch : null;
 
-    // Extract locations from the latest user message.
     const extracted = await transportationIntentService.extractLocations(
       state.userMessage,
       previousSearch
@@ -26,6 +23,70 @@ export const createResolveTransportationSearchNode = (
           }
         : undefined,
     );
+
+    // Check whether this is a general transportation
+    // request for a trip with multiple destinations.
+    const isMultiDestinationRequest =
+      !isPendingSearch &&
+      !extracted.source &&
+      !extracted.destination &&
+      state.tripRequirements.destinations.length > 1;
+
+    // Ask the user which route they want to search.
+    if (isMultiDestinationRequest) {
+      const route = [
+        state.tripRequirements.source,
+        ...state.tripRequirements.destinations.map((destination) => destination.name),
+      ]
+        .filter(Boolean)
+        .join(" → ");
+
+      const routePoints = [
+        state.tripRequirements.source,
+        ...state.tripRequirements.destinations.map((destination) => destination.name),
+      ].filter((name): name is string => Boolean(name));
+
+      const segments = routePoints
+        .slice(1)
+        .map((destination, index) => `${routePoints[index]} to ${destination}`);
+
+      const response = `Your trip includes multiple destinations: ${route}.
+
+You can search transportation separately for each route:
+
+${segments.map((segment) => `• ${segment}`).join("\n")}
+
+Which route would you like to search for first?`;
+
+      const conversationHistory = [...(state.conversationHistory ?? [])];
+
+      const lastMessage = conversationHistory[conversationHistory.length - 1];
+
+      if (!(lastMessage?.role === "user" && lastMessage.content === state.userMessage)) {
+        conversationHistory.push({
+          id: randomUUID(),
+          role: "user",
+          content: state.userMessage,
+        });
+      }
+
+      return {
+        transportationSearch: {
+          source: null,
+          destination: null,
+          travelDate: null,
+
+          sourceOrigin: null,
+          destinationOrigin: null,
+          travelDateOrigin: null,
+
+          status: "NEEDS_INPUT" as const,
+        },
+
+        response,
+        conversationHistory,
+      };
+    }
 
     // Resolve source.
     const source =
@@ -45,7 +106,6 @@ export const createResolveTransportationSearchNode = (
       state.tripRequirements.startDate ??
       null;
 
-    // Track where each value originated.
     const sourceOrigin = extracted.source
       ? "USER_MESSAGE"
       : previousSearch?.source
@@ -70,14 +130,10 @@ export const createResolveTransportationSearchNode = (
           ? "TRIP_REQUIREMENTS"
           : null;
 
-    // Source and destination are mandatory.
-    // Travel date is optional.
     const status = source && destination ? "READY" : "NEEDS_INPUT";
 
-    // Restore existing conversation history.
     const conversationHistory = [...(state.conversationHistory ?? [])];
 
-    // Add the current user message only if it is not already present.
     const lastMessage = conversationHistory[conversationHistory.length - 1];
 
     if (!(lastMessage?.role === "user" && lastMessage.content === state.userMessage)) {
