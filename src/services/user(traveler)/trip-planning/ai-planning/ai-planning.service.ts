@@ -415,7 +415,7 @@ export class AIPlanningService {
     );
 
     const terminalSelection =
-      state.terminalSelection.status !== "NOT_STARTED"
+      state.terminalSelection.status === "PENDING"
         ? {
             status: state.terminalSelection.status,
             source: {

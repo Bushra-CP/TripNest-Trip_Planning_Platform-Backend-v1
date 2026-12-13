@@ -55,6 +55,11 @@ export class YaanmitraService implements IYaanmitraService {
         },
       );
 
+      console.log(
+        "[Public Transport] Detailed Yaanmitra modes:",
+        JSON.stringify(response.data.modes, null, 2),
+      );
+
       return response.data;
     } catch (error) {
       this.handleApiError(error);

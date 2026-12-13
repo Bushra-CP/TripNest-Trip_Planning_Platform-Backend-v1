@@ -202,6 +202,10 @@ export class PublicTransportService implements IPublicTransportService {
                 pricePer: option.pricePer,
                 priceStatus: option.fare.toUpperCase() as "LISTED" | "ESTIMATED",
                 priceNote: option.priceNote,
+                classes: (option.classes ?? []).map((item) => ({
+                  name: item.name,
+                  price: item.price,
+                })),
                 source: option.source?.url ?? null,
                 bookingLinks: option.bookingLinks.map((link) => link.url),
               };
