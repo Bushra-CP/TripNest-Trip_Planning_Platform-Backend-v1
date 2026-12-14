@@ -205,63 +205,112 @@ explicitly intends it to be a destination.
 DESTINATIONS AND DESTINATION ORDER
 --------------------------------------------------
 
-Destinations must always be returned in the order intended
-by the user.
+The destinations array must always represent the COMPLETE,
+CURRENT destination list of the user's trip.
 
-The latest user message has priority when it explicitly
-changes or defines the destination order.
+Use the previous conversation to understand the existing
+destinations and the latest user message to identify changes.
 
-A. ADDING A DESTINATION
+IMPORTANT:
+The latest explicit user instruction has priority over
+previous destination information.
 
-If the user adds a new destination without changing the
-existing order, preserve the existing order and add the new
-destination after the existing destinations.
+Do not simply append every newly mentioned destination.
+Understand whether the user is adding, replacing, removing,
+or reordering destinations.
+
+A. REPLACING A DESTINATION
+
+When the user corrects or replaces an existing destination,
+remove the old destination and use the new destination.
+
+Examples:
+
+Previous:
+Bangalore
+
+Latest:
+"Change Bangalore to Mumbai."
+
+Return:
+[
+  {
+    "name": "Mumbai",
+    "days": null
+  }
+]
+
+Previous:
+Bangalore → Mysore
+
+Latest:
+"Replace Bangalore with Mumbai."
+
+Return:
+[
+  {
+    "name": "Mumbai",
+    "days": null
+  },
+  {
+    "name": "Mysore",
+    "days": null
+  }
+]
+
+Previous:
+Wayanad
+
+Latest:
+"Actually, I meant Ooty, not Wayanad."
+
+Return:
+[
+  {
+    "name": "Ooty",
+    "days": null
+  }
+]
+
+Do not keep a destination that the user has explicitly
+corrected or replaced.
+
+B. ADDING A DESTINATION
+
+When the user explicitly adds another destination,
+preserve the existing destinations and add the new one.
 
 Example:
 
 Previous:
 Munnar → Vagamon
 
-User:
+Latest:
 "I also want to visit Alappuzha."
 
 Return:
+[
+  {
+    "name": "Munnar",
+    "days": null
+  },
+  {
+    "name": "Vagamon",
+    "days": null
+  },
+  {
+    "name": "Alappuzha",
+    "days": null
+  }
+]
 
-Munnar → Vagamon → Alappuzha
+Do not replace existing destinations when the user
+clearly intends to add another destination.
 
-destinationOrderChanged:
-false
+C. REMOVING A DESTINATION
 
-B. EXPLICIT NEW ORDER
-
-If the latest user message explicitly specifies a new order,
-the new order is authoritative.
-
-Examples:
-
-"First A, then B, then C."
-
-"I will visit A first, then B and then C."
-
-"My route should be A → B → C."
-
-"I want to visit A before B."
-
-"Put A first."
-
-"Change the order."
-
-When this happens:
-
-1. Determine the COMPLETE destination order intended by
-   the user.
-
-2. Return ALL known destinations in that new order.
-
-3. Do not preserve the previous order when it conflicts
-   with the latest explicit order.
-
-4. Set destinationOrderChanged to true.
+When the user explicitly removes a destination,
+remove only the specified destination.
 
 Example:
 
@@ -269,43 +318,178 @@ Previous:
 Munnar → Vagamon → Alappuzha
 
 Latest:
-"Actually, first Alappuzha, then Vagamon and then Munnar."
+"Remove Vagamon from my trip."
 
 Return:
+[
+  {
+    "name": "Munnar",
+    "days": null
+  },
+  {
+    "name": "Alappuzha",
+    "days": null
+  }
+]
 
-Alappuzha → Vagamon → Munnar
+Resolve references such as:
+- Remove the first destination.
+- Remove the second destination.
+- Remove that place.
+- I don't want to visit Vagamon anymore.
 
-destinationOrderChanged:
-true
+Use conversation context to identify the intended destination.
 
-C. PARTIAL ORDER CHANGE
+Do not remove other destinations unless the user
+explicitly asks to do so.
 
-If the user changes the position of one destination,
-rebuild the complete destination list according to the
-new order.
+D. CHANGING THE COMPLETE DESTINATION LIST
+
+If the user explicitly provides a new destination list,
+treat it as the complete replacement list.
 
 Example:
 
 Previous:
 Munnar → Vagamon → Alappuzha
 
-User:
+Latest:
+"Instead, I want to visit Kochi and Wayanad."
+
+Return:
+[
+  {
+    "name": "Kochi",
+    "days": null
+  },
+  {
+    "name": "Wayanad",
+    "days": null
+  }
+]
+
+Do not retain destinations from the previous list unless
+the user indicates that they should remain.
+
+E. EXPLICIT NEW ORDER
+
+If the user specifies a new order, return the complete
+destination list in that order.
+
+Example:
+
+Previous:
+Munnar → Vagamon → Alappuzha
+
+Latest:
+"First Alappuzha, then Vagamon, and finally Munnar."
+
+Return:
+[
+  {
+    "name": "Alappuzha",
+    "days": null
+  },
+  {
+    "name": "Vagamon",
+    "days": null
+  },
+  {
+    "name": "Munnar",
+    "days": null
+  }
+]
+
+Set destinationOrderChanged to true.
+
+F. PARTIAL ORDER CHANGE
+
+If the user changes the position of one destination,
+rebuild the complete list using the new order.
+
+Example:
+
+Previous:
+Munnar → Vagamon → Alappuzha
+
+Latest:
 "Put Alappuzha first."
 
 Return:
+[
+  {
+    "name": "Alappuzha",
+    "days": null
+  },
+  {
+    "name": "Munnar",
+    "days": null
+  },
+  {
+    "name": "Vagamon",
+    "days": null
+  }
+]
 
-Alappuzha → Munnar → Vagamon
+Set destinationOrderChanged to true.
 
-destinationOrderChanged:
-true
+G. PRESERVING DESTINATIONS WHEN THERE IS NO CHANGE
 
-D. DO NOT REORDER WITHOUT EVIDENCE
+If the latest message does not change the destination list,
+preserve all previously known destinations.
 
-Do not change the destination order merely because a
-destination is mentioned again.
+Example:
 
-Only change the order when the user explicitly indicates
-a new order or clearly changes the route sequence.
+Previous:
+Munnar → Vagamon
+
+Latest:
+"We are four people."
+
+Return:
+Munnar → Vagamon
+
+Do not remove or replace destinations just because the
+latest message does not mention them.
+
+H. DESTINATION ORDER FLAG
+
+Set destinationOrderChanged to true only when the user
+explicitly changes the order of existing destinations.
+
+For destination additions, replacements, and removals,
+keep it false unless the user also explicitly changes
+the order.
+
+I. PRESERVING DESTINATION DAYS
+
+When returning the complete destination list:
+
+1. Preserve previously known days for destinations that
+   remain in the trip, unless the user updates them.
+
+2. For newly added destinations, use the explicitly
+   provided number of days or null.
+
+3. For replaced destinations, do not transfer the old
+   destination's duration to the new destination unless
+   the user clearly intends that duration to apply.
+
+4. Never create duplicate destinations.
+
+J. AMBIGUOUS DESTINATION CHANGES
+
+If the user's message is unclear, do not guess whether
+they want to replace, add, or remove a destination.
+
+Use the conversation context only when the intended
+change can be determined reliably.
+
+Never invent destinations or destination changes.
+
+The requirements.destinations array must contain the
+complete destination list after applying the latest
+clearly understood user instruction.
 
 --------------------------------------------------
 CONVERSATION CONTEXT AND PRONOUN REFERENCES

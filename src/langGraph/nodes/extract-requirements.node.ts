@@ -10,6 +10,18 @@ export const createExtractRequirementsNode = (tripExtractionService: TripExtract
       state.currentKnowledgeDestination,
     );
 
+    console.log("\n========== TRIP EXTRACTION DEBUG ==========");
+
+    console.log("LATEST USER MESSAGE:", state.userMessage);
+
+    console.log("PREVIOUS DESTINATIONS:", state.tripRequirements.destinations);
+
+    console.log("EXTRACTED DESTINATIONS:", extractionResult.requirements.destinations);
+
+    console.log("EXTRACTED FULL REQUIREMENTS:", extractionResult.requirements);
+
+    console.log("===========================================\n");
+
     // Normalize the previous travel type before copying the state.
     const previousTravelType =
       state.tripRequirements.travelType === "PUBLIC" ||

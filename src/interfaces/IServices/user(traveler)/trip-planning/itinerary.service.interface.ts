@@ -1,6 +1,7 @@
 import type { IItinerary } from "@/interfaces/IModel/trip-planning/itinerary.model.interfaces";
 import type { TripRequirements } from "@/interfaces/trip-planning/trip.interfaces";
 import type { IItineraryDay } from "@/interfaces/IModel/trip-planning/itinerary.model.interfaces";
+import { ItineraryGenerationReason } from "@/services/user(traveler)/trip-planning/itinerary/itinerary-intent.service";
 
 export interface SaveItineraryPayload {
   tripId: string;
@@ -9,6 +10,7 @@ export interface SaveItineraryPayload {
   requirements: TripRequirements;
   title: string;
   days: IItineraryDay[];
+  generationReason?: ItineraryGenerationReason | null;
 }
 
 export interface UpdateItineraryPayload {
@@ -16,8 +18,8 @@ export interface UpdateItineraryPayload {
   threadId: string;
   title?: string;
   days?: IItineraryDay[];
-
   requirements?: TripRequirements;
+  generationReason?: ItineraryGenerationReason | null;
 }
 
 export interface IItineraryService {
