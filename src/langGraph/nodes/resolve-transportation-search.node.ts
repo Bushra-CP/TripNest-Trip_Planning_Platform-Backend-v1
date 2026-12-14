@@ -3,9 +3,11 @@ import { randomUUID } from "node:crypto";
 import type { TripGraphState } from "../trip-graph.state";
 
 import { TransportationIntentService } from "@/services/user(traveler)/trip-planning/trip-cost/public-transport/transportation-intent.service";
+import { TripDateService } from "@/services/user(traveler)/trip-planning/ai-planning/trip-date.service";
 
 export const createResolveTransportationSearchNode = (
   transportationIntentService: TransportationIntentService,
+  tripDateService: TripDateService,
 ) => {
   return async (state: TripGraphState) => {
     console.log("[Trip Graph] Resolving transportation search details.");
@@ -100,7 +102,7 @@ Which route would you like to search for first?`;
       null;
 
     // Resolve travel date.
-    const travelDate =
+    let travelDate =
       extracted.travelDate ??
       previousSearch?.travelDate ??
       state.tripRequirements.startDate ??
@@ -122,15 +124,13 @@ Which route would you like to search for first?`;
           ? "TRIP_REQUIREMENTS"
           : null;
 
-    const travelDateOrigin = extracted.travelDate
+    let travelDateOrigin = extracted.travelDate
       ? "USER_MESSAGE"
       : previousSearch?.travelDate
         ? previousSearch.travelDateOrigin
         : state.tripRequirements.startDate
           ? "TRIP_REQUIREMENTS"
           : null;
-
-    const status = source && destination ? "READY" : "NEEDS_INPUT";
 
     const conversationHistory = [...(state.conversationHistory ?? [])];
 
@@ -143,6 +143,45 @@ Which route would you like to search for first?`;
         content: state.userMessage,
       });
     }
+
+    // Validate a newly extracted travel date.
+    if (extracted.travelDate) {
+      console.log("[Trip Graph] Validating transportation travel date:", extracted.travelDate);
+
+      const dateResult = tripDateService.validateTransportationDate(
+        extracted.travelDate,
+        state.userMessage,
+      );
+
+      // Stop the search if the travel date is invalid.
+      if (!dateResult.isValid) {
+        console.log("[Trip Graph] Invalid transportation date:", dateResult.errorMessage);
+
+        return {
+          transportationSearch: {
+            source,
+            destination,
+            travelDate: null,
+
+            sourceOrigin,
+            destinationOrigin,
+            travelDateOrigin: null,
+
+            status: "NEEDS_INPUT" as const,
+          },
+
+          response: dateResult.errorMessage,
+
+          conversationHistory,
+        };
+      }
+
+      // Use the validated and normalized date.
+      travelDate = dateResult.travelDate;
+      travelDateOrigin = "USER_MESSAGE";
+    }
+
+    const status = source && destination ? "READY" : "NEEDS_INPUT";
 
     console.log("[Trip Graph] Transportation search resolved:", {
       source,

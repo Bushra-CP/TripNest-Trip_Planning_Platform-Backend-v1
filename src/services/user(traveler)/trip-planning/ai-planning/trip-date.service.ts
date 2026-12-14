@@ -2,11 +2,16 @@ import { injectable } from "inversify";
 
 import type { TripRequirements } from "@/interfaces/trip-planning/trip.interfaces";
 
+export interface TransportationDateResult {
+  isValid: boolean;
+  travelDate: string | null;
+  errorMessage: string | null;
+}
+
 @injectable()
 export class TripDateService {
   /**
-   * Converts relative dates like "tomorrow"
-   * into an actual YYYY-MM-DD date.
+   * Converts relative dates into actual YYYY-MM-DD dates.
    */
   public resolveStartDate(requirements: TripRequirements): TripRequirements {
     if (!requirements.startDate) {
@@ -19,12 +24,195 @@ export class TripDateService {
     };
   }
 
+  /**
+   * Validates and normalizes transportation travel dates.
+   *
+   * Rules:
+   * 1. If the user mentions a year, preserve it.
+   * 2. If the user doesn't mention a year, use the current year.
+   * 3. Reject dates that have already passed.
+   * 4. Support natural-language and relative dates.
+   */
+  public validateTransportationDate(
+    dateValue: string,
+    userMessage: string,
+  ): TransportationDateResult {
+    const normalizedDate = dateValue.trim();
+
+    const hasExplicitYear = /\b(19|20)\d{2}\b/.test(userMessage);
+
+    // Resolve relative dates such as tomorrow and weekdays.
+    const resolvedDate = this.resolveDate(normalizedDate);
+
+    // Check whether the input was a relative date.
+    const isRelativeDate =
+      /^(today|tomorrow|day after tomorrow)$/i.test(normalizedDate) ||
+      /^(next |this )?(sunday|monday|tuesday|wednesday|thursday|friday|saturday)$/i.test(
+        normalizedDate,
+      );
+
+    // Parse the date into year, month and day.
+    const parsedDate = this.parseDate(resolvedDate);
+
+    if (!parsedDate) {
+      return {
+        isValid: false,
+        travelDate: null,
+        errorMessage: "I couldn't understand the travel date. Please provide a valid date.",
+      };
+    }
+
+    // eslint-disable-next-line prefer-const
+    let { year, month, day } = parsedDate;
+
+    const today = new Date();
+
+    today.setHours(0, 0, 0, 0);
+
+    // For ordinary dates without an explicitly mentioned year,
+    // use the current year.
+    //
+    // Relative dates already contain the correct calculated year.
+    if (!hasExplicitYear && !isRelativeDate) {
+      year = today.getFullYear();
+    }
+
+    // Construct the travel date.
+    const travelDate = new Date(year, month - 1, day);
+
+    // Validate the actual calendar date.
+    if (
+      travelDate.getFullYear() !== year ||
+      travelDate.getMonth() !== month - 1 ||
+      travelDate.getDate() !== day
+    ) {
+      return {
+        isValid: false,
+        travelDate: null,
+        errorMessage: "The date you provided is invalid. Please enter a valid travel date.",
+      };
+    }
+
+    travelDate.setHours(0, 0, 0, 0);
+
+    // Reject past dates.
+    if (travelDate < today) {
+      const formattedDate = travelDate.toLocaleDateString("en-IN", {
+        day: "numeric",
+        month: "long",
+        year: "numeric",
+      });
+
+      return {
+        isValid: false,
+        travelDate: null,
+        errorMessage: `${formattedDate} has already passed. Please provide a future travel date.`,
+      };
+    }
+
+    return {
+      isValid: true,
+      travelDate: this.formatDate(travelDate),
+      errorMessage: null,
+    };
+  }
+
+  /**
+   * Parses different date formats into year, month and day.
+   */
+  private parseDate(dateValue: string): { year: number; month: number; day: number } | null {
+    const normalizedDate = dateValue.trim().toLowerCase();
+
+    // Format: YYYY-MM-DD
+    const isoMatch = normalizedDate.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);
+
+    if (isoMatch) {
+      return {
+        year: Number(isoMatch[1]),
+        month: Number(isoMatch[2]),
+        day: Number(isoMatch[3]),
+      };
+    }
+
+    const months: Record<string, number> = {
+      january: 1,
+      jan: 1,
+      february: 2,
+      feb: 2,
+      march: 3,
+      mar: 3,
+      april: 4,
+      apr: 4,
+      may: 5,
+      june: 6,
+      jun: 6,
+      july: 7,
+      jul: 7,
+      august: 8,
+      aug: 8,
+      september: 9,
+      sep: 9,
+      sept: 9,
+      october: 10,
+      oct: 10,
+      november: 11,
+      nov: 11,
+      december: 12,
+      dec: 12,
+    };
+
+    // Remove ordinal suffixes: 1st, 2nd, 3rd, 24th.
+    const cleanedDate = normalizedDate
+      .replace(/(\d+)(st|nd|rd|th)\b/g, "$1")
+      .replace(/,/g, "")
+      .replace(/\s+/g, " ")
+      .trim();
+
+    // Format: 24 December 2026 / 24 Dec 2026 / 24 December
+    let match = cleanedDate.match(/^(\d{1,2})\s+([a-z]+)(?:\s+(\d{4}))?$/);
+
+    if (match && match[2]) {
+      const month = months[match[2]];
+
+      if (!month) {
+        return null;
+      }
+
+      return {
+        day: Number(match[1]),
+        month,
+        year: match[3] ? Number(match[3]) : new Date().getFullYear(),
+      };
+    }
+
+    // Format: December 24 2026 / December 24
+    match = cleanedDate.match(/^([a-z]+)\s+(\d{1,2})(?:\s+(\d{4}))?$/);
+
+    if (match && match[1]) {
+      const month = months[match[1]];
+
+      if (!month) {
+        return null;
+      }
+
+      return {
+        day: Number(match[2]),
+        month,
+        year: match[3] ? Number(match[3]) : new Date().getFullYear(),
+      };
+    }
+
+    return null;
+  }
+
+  /**
+   * Resolves relative dates and weekdays.
+   */
   private resolveDate(dateValue: string): string {
     const normalizedDate = dateValue.trim().toLowerCase();
 
     const today = new Date();
 
-    // Remove the time portion.
     today.setHours(0, 0, 0, 0);
 
     if (normalizedDate === "today") {
@@ -49,10 +237,12 @@ export class TripDateService {
       return this.formatDate(weekdayDate);
     }
 
-    // If it is already an actual date, keep it unchanged.
     return dateValue;
   }
 
+  /**
+   * Resolves weekday names into actual dates.
+   */
   private resolveWeekday(dateValue: string): Date | null {
     const weekdays: Record<string, number> = {
       sunday: 0,
@@ -86,17 +276,14 @@ export class TripDateService {
 
     let daysToAdd = targetDay - currentDay;
 
-    // "next Monday" should mean the next occurrence, not today.
     if (dateValue.startsWith("next ") && daysToAdd <= 0) {
       daysToAdd += 7;
     }
 
-    // For "this Monday", if today is Monday, use today.
     if (dateValue.startsWith("this ") && daysToAdd < 0) {
       daysToAdd += 7;
     }
 
-    // If just "Monday" is provided and today is Monday, use today.
     if (!dateValue.startsWith("next ") && !dateValue.startsWith("this ") && daysToAdd < 0) {
       daysToAdd += 7;
     }
@@ -108,6 +295,9 @@ export class TripDateService {
     return result;
   }
 
+  /**
+   * Formats a Date into YYYY-MM-DD.
+   */
   private formatDate(date: Date): string {
     const year = date.getFullYear();
 
