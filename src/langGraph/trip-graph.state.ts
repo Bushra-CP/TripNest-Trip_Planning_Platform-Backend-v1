@@ -76,6 +76,10 @@ export interface TripGraphState {
   previousTripRequirements: TripRequirements;
   tripRequirements: TripRequirements;
 
+  // Trip requirement change confirmation
+  hasExistingItinerary: boolean;
+  pendingTripRequirements: TripRequirements | null;
+
   // Conversation
   conversationHistory: ChatMessage[];
 
@@ -295,6 +299,12 @@ export const tripGraphStateSchema = {
   previousTripRequirements: tripRequirementsSchema.default(emptyTripRequirements),
 
   tripRequirements: tripRequirementsSchema.default(emptyTripRequirements),
+
+  // Indicates whether a saved itinerary exists.
+  hasExistingItinerary: z.boolean().default(false),
+
+  // Stores proposed requirements until the user confirms regeneration.
+  pendingTripRequirements: tripRequirementsSchema.nullable().default(null),
 
   conversationHistory: z.array(z.any()).default([]),
 

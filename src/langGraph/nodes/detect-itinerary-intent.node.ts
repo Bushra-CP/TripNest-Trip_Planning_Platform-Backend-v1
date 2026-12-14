@@ -1,5 +1,61 @@
 import { ItineraryIntentService } from "@/services/user(traveler)/trip-planning/itinerary/itinerary-intent.service";
 import type { TripGraphState } from "../trip-graph.state";
+import type { TripRequirements } from "@/interfaces/trip-planning/trip.interfaces";
+
+const hasTripRequirementsChanged = (
+  previous: TripRequirements,
+  current: TripRequirements,
+): boolean => {
+  const normalize = (value: string | null) => value?.trim().toLowerCase() ?? null;
+
+  const normalizeArray = (values: string[]) => values.map((value) => normalize(value)).sort();
+
+  const previousDestinations = previous.destinations.map((destination) => ({
+    name: normalize(destination.name),
+    days: destination.days,
+  }));
+
+  const currentDestinations = current.destinations.map((destination) => ({
+    name: normalize(destination.name),
+    days: destination.days,
+  }));
+
+  const previousRequirements = {
+    source: normalize(previous.source),
+    destinations: previousDestinations,
+    startDate: previous.startDate,
+    numberOfTravelers: previous.numberOfTravelers,
+    budget: previous.budget,
+    travelMode: normalize(previous.travelMode),
+    travelType: previous.travelType,
+    tripType: normalize(previous.tripType),
+    preferences: normalizeArray(previous.preferences),
+    mustVisitPlaces: normalizeArray(previous.mustVisitPlaces),
+    preferredActivities: normalizeArray(previous.preferredActivities),
+    excludedPlaces: normalizeArray(previous.excludedPlaces),
+    excludedActivityTypes: normalizeArray(previous.excludedActivityTypes),
+    additionalDetails: normalizeArray(previous.additionalDetails),
+  };
+
+  const currentRequirements = {
+    source: normalize(current.source),
+    destinations: currentDestinations,
+    startDate: current.startDate,
+    numberOfTravelers: current.numberOfTravelers,
+    budget: current.budget,
+    travelMode: normalize(current.travelMode),
+    travelType: current.travelType,
+    tripType: normalize(current.tripType),
+    preferences: normalizeArray(current.preferences),
+    mustVisitPlaces: normalizeArray(current.mustVisitPlaces),
+    preferredActivities: normalizeArray(current.preferredActivities),
+    excludedPlaces: normalizeArray(current.excludedPlaces),
+    excludedActivityTypes: normalizeArray(current.excludedActivityTypes),
+    additionalDetails: normalizeArray(current.additionalDetails),
+  };
+
+  return JSON.stringify(previousRequirements) !== JSON.stringify(currentRequirements);
+};
 
 export const createDetectItineraryIntentNode = (itineraryIntentService: ItineraryIntentService) => {
   return async (state: TripGraphState): Promise<Partial<TripGraphState>> => {
@@ -310,6 +366,9 @@ export const createDetectItineraryIntentNode = (itineraryIntentService: Itinerar
       const confirmation = await itineraryIntentService.detectConfirmation(state.userMessage);
 
       console.log("USER CONFIRMATION:", confirmation);
+      console.log("PENDING CONFIRMATION USER MESSAGE:", state.userMessage);
+      console.log("DETECTED CONFIRMATION:", confirmation);
+      console.log("PENDING REQUIREMENTS:", state.pendingTripRequirements);
 
       // ------------------------------------------------------------
       // 2A. USER CONFIRMED
@@ -332,6 +391,12 @@ export const createDetectItineraryIntentNode = (itineraryIntentService: Itinerar
           affectedDayNumbers: state.affectedDayNumbers,
 
           modificationClarificationRequested: false,
+
+          tripRequirements: state.pendingTripRequirements
+            ? state.pendingTripRequirements
+            : state.tripRequirements,
+
+          pendingTripRequirements: null,
         };
       }
 
@@ -355,6 +420,8 @@ export const createDetectItineraryIntentNode = (itineraryIntentService: Itinerar
           affectedDayNumbers: [],
 
           modificationClarificationRequested: false,
+
+          pendingTripRequirements: null,
         };
       }
 
@@ -467,6 +534,64 @@ export const createDetectItineraryIntentNode = (itineraryIntentService: Itinerar
         affectedDayNumbers: state.affectedDayNumbers,
 
         modificationClarificationRequested: false,
+      };
+    }
+
+    console.log("\n========== REQUIREMENT CHANGE DEBUG ==========");
+
+    console.log("HAS EXISTING ITINERARY:", state.hasExistingItinerary);
+
+    console.log("PENDING TRIP REQUIREMENTS:", state.pendingTripRequirements);
+
+    console.log("PREVIOUS REQUIREMENTS:", JSON.stringify(state.previousTripRequirements, null, 2));
+
+    console.log("CURRENT REQUIREMENTS:", JSON.stringify(state.tripRequirements, null, 2));
+
+    console.log(
+      "REQUIREMENTS CHANGED:",
+      hasTripRequirementsChanged(state.previousTripRequirements, state.tripRequirements),
+    );
+
+    console.log("==============================================\n");
+
+    // ============================================================
+    // DETECT TRIP REQUIREMENT CHANGES
+    // ============================================================
+
+    if (
+      state.hasExistingItinerary &&
+      !state.pendingTripRequirements &&
+      hasTripRequirementsChanged(state.previousTripRequirements, state.tripRequirements)
+    ) {
+      console.log("TRIP REQUIREMENT CHANGE DETECTED");
+
+      return {
+        response:
+          "Your trip requirements have changed. Generating a new itinerary will replace your existing itinerary. Would you like me to proceed?",
+
+        // Keep the original requirements until confirmation.
+        tripRequirements: state.previousTripRequirements,
+
+        // Store the updated requirements separately.
+        pendingTripRequirements: state.tripRequirements,
+
+        itineraryRequested: true,
+        itineraryAction: "CREATE",
+        confirmationStatus: "PENDING",
+        generationReason: "REGENERATE",
+
+        pendingDurationChange: null,
+        pendingItineraryChange: null,
+        modificationFeasibility: null,
+
+        proposedItineraryDays: [],
+        affectedDayNumbers: [],
+
+        modificationClarificationRequested: false,
+
+        recommendationRequested: false,
+        recommendationDayNumber: null,
+        recommendedAttractions: [],
       };
     }
 

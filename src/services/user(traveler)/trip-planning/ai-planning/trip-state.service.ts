@@ -1,12 +1,11 @@
 import type { TripRequirements, TripStop } from "@/interfaces/trip-planning/trip.interfaces";
+
 import { injectable } from "inversify";
 
 @injectable()
 export class TripStateService {
   /**
    * Creates an empty trip state.
-   * This is the state we use when the user
-   * starts a completely new conversation.
    */
   public createEmptyState(): TripRequirements {
     return {
@@ -29,26 +28,23 @@ export class TripStateService {
   }
 
   /**
-   * Merges newly extracted information into the existing trip state.
-   * currentState = information from previous messages
-   * newRequirements = information from latest message
+   * Updates the existing trip requirements with
+   * the newly extracted requirements.
+   *
+   * The extraction service is expected to return
+   * the complete destination list using conversation
+   * context, not just newly mentioned destinations.
    */
   public mergeState(
     currentState: TripRequirements,
     newRequirements: TripRequirements,
-    destinationOrderChanged: boolean = false,
+    _destinationOrderChanged: boolean = false,
   ): TripRequirements {
     return {
-      // Use the new source if it exists.
-      // Otherwise keep the previous source.
       source: newRequirements.source ?? currentState.source,
 
-      // Merge all destinations together.
-      destinations: destinationOrderChanged
-        ? newRequirements.destinations
-        : this.mergeDestinations(currentState.destinations, newRequirements.destinations),
+      destinations: this.mergeDestinations(currentState.destinations, newRequirements.destinations),
 
-      // Keep the old value if the new message does not provide a value.
       startDate: newRequirements.startDate ?? currentState.startDate,
 
       totalDays: newRequirements.totalDays ?? currentState.totalDays,
@@ -57,12 +53,8 @@ export class TripStateService {
 
       budget: newRequirements.budget ?? currentState.budget,
 
-      // Update the travel mode if the user provides a new one.
       travelMode: newRequirements.travelMode ?? currentState.travelMode,
 
-      // If the travel mode changes, don't carry over the previous travel type.
-      // If the mode remains the same, preserve the previous type when the
-      // latest extraction doesn't provide a new one.
       travelType:
         newRequirements.travelMode &&
         newRequirements.travelMode.toLowerCase() !== currentState.travelMode?.toLowerCase()
@@ -71,7 +63,6 @@ export class TripStateService {
 
       tripType: newRequirements.tripType ?? currentState.tripType,
 
-      // Combine preferences from old and new messages.
       preferences: this.mergeStringArrays(currentState.preferences, newRequirements.preferences),
 
       mustVisitPlaces: this.mergeStringArrays(
@@ -94,7 +85,6 @@ export class TripStateService {
         newRequirements.excludedActivityTypes,
       ),
 
-      // Combine additional details too.
       additionalDetails: this.mergeStringArrays(
         currentState.additionalDetails,
         newRequirements.additionalDetails,
@@ -103,43 +93,37 @@ export class TripStateService {
   }
 
   /**
-   * Merges destination lists.
-   * If a destination already exists, we update
-   * its number of days when the new message provides it.
+   * Updates the destination list.
+   *
+   * The extraction service returns the complete destination
+   * list based on the latest message and conversation history.
+   *
+   * Therefore:
+   * - Destination correction replaces the old destination.
+   * - Adding a destination preserves the existing destinations.
+   * - Removing a destination removes it from the list.
+   * - Reordering uses the newly extracted order.
+   *
+   * If extraction returns an empty list, preserve the existing
+   * destinations because an empty list may mean that the latest
+   * message did not contain enough destination information.
    */
   private mergeDestinations(
     currentDestinations: TripStop[],
     newDestinations: TripStop[],
   ): TripStop[] {
-    const mergedDestinations = [...currentDestinations];
-
-    for (const newDestination of newDestinations) {
-      const existingDestination = mergedDestinations.find(
-        (destination) => destination.name.toLowerCase() === newDestination.name.toLowerCase(),
-      );
-
-      // Destination already exists.
-      if (existingDestination) {
-        // Only replace days if the new message actually contains a value.
-        if (newDestination.days !== null) {
-          existingDestination.days = newDestination.days;
-        }
-
-        continue;
-      }
-
-      // This is a completely new destination.
-      mergedDestinations.push({
-        name: newDestination.name,
-        days: newDestination.days,
-      });
+    if (!newDestinations || newDestinations.length === 0) {
+      return currentDestinations;
     }
 
-    return mergedDestinations;
+    return newDestinations.map((destination) => ({
+      name: destination.name.trim(),
+      days: destination.days,
+    }));
   }
 
   /**
-   * Combines two string arrays and removes duplicates.
+   * Combines string arrays and removes duplicates.
    */
   private mergeStringArrays(currentValues: string[], newValues: string[]): string[] {
     return [...new Set([...currentValues, ...newValues])];

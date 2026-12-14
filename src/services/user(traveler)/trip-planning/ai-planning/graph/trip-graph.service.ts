@@ -178,6 +178,7 @@ export class TripGraphService {
     userMessage: string,
     threadId: string,
     tripId: string,
+    hasExistingItinerary: boolean,
   ): Promise<TripGraphState> {
     await this.checkpointerInitialization;
 
@@ -186,6 +187,7 @@ export class TripGraphService {
         userMessage,
         threadId,
         tripId,
+        hasExistingItinerary,
 
         ragContext: [],
         ragSources: [],

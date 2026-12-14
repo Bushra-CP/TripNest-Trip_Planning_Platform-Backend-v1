@@ -1,5 +1,5 @@
 import { inject, injectable } from "inversify";
-import { Types } from "mongoose";
+import { Types, UpdateQuery } from "mongoose";
 
 import { TYPES } from "@/di/types";
 import { ErrorMessages } from "@/enums/messages.enum";
@@ -10,6 +10,7 @@ import type { IItineraryRepository } from "@/interfaces/IRepository/user(travele
 import type { ITripRepository } from "@/interfaces/IRepository/user(traveler)/trip-planning/trip.repository.interface";
 
 import { AppError } from "@/shared/errors/app.error";
+
 import {
   IItineraryService,
   SaveItineraryPayload,
@@ -30,11 +31,11 @@ export class ItineraryService implements IItineraryService {
    * Save a newly generated itinerary.
    *
    * @param {SaveItineraryPayload} payload
-   * @return {*}  {Promise<IItinerary>}
+   * @return {*} {Promise<IItinerary>}
    * @memberof ItineraryService
    */
   public async saveItinerary(payload: SaveItineraryPayload): Promise<IItinerary> {
-    const { tripId, threadId, userId, requirements, title, days } = payload;
+    const { tripId, threadId, userId, requirements, title, days, generationReason } = payload;
 
     const trip = await this.validateTrip(tripId, threadId);
 
@@ -48,6 +49,7 @@ export class ItineraryService implements IItineraryService {
         title,
         days,
         requirements,
+        ...(generationReason !== undefined && { generationReason }),
       });
     }
 
@@ -83,7 +85,7 @@ export class ItineraryService implements IItineraryService {
    *
    * @param {string} tripId
    * @param {string} threadId
-   * @return {*}  {(Promise<IItinerary | null>)}
+   * @return {*} {(Promise<IItinerary | null>)}
    * @memberof ItineraryService
    */
   public async getItineraryByTripId(tripId: string, threadId: string): Promise<IItinerary | null> {
@@ -96,11 +98,11 @@ export class ItineraryService implements IItineraryService {
    * Update an existing itinerary after validating its associated trip.
    *
    * @param {UpdateItineraryPayload} payload
-   * @return {*}  {Promise<IItinerary>}
+   * @return {*} {Promise<IItinerary>}
    * @memberof ItineraryService
    */
   public async updateItinerary(payload: UpdateItineraryPayload): Promise<IItinerary> {
-    const { tripId, threadId, title, days, requirements } = payload;
+    const { tripId, threadId, title, days, requirements, generationReason } = payload;
 
     await this.validateTrip(tripId, threadId);
 
@@ -162,7 +164,26 @@ export class ItineraryService implements IItineraryService {
       ),
     );
 
-    const updatedItinerary = await this._itineraryRepository.updateByTripId(tripId, updateData);
+    // Check whether this update is a regeneration.
+    const isRegeneration =
+      generationReason === "REGENERATE" || generationReason === "DURATION_CHANGE";
+
+    // Clear the previous template association only during regeneration.
+    const updateQuery: UpdateQuery<IItinerary> = isRegeneration
+      ? {
+          $set: updateData,
+          $unset: {
+            templateId: 1,
+          },
+        }
+      : {
+          $set: updateData,
+        };
+
+    console.log("GENERATION REASON:", generationReason);
+    console.log("IS REGENERATION:", isRegeneration);
+
+    const updatedItinerary = await this._itineraryRepository.updateByTripId(tripId, updateQuery);
 
     if (!updatedItinerary) {
       throw new AppError(
@@ -183,6 +204,8 @@ export class ItineraryService implements IItineraryService {
       ),
     );
 
+    console.log("UPDATED ITINERARY TEMPLATE ID:", updatedItinerary.templateId);
+
     return updatedItinerary;
   }
 
@@ -191,7 +214,7 @@ export class ItineraryService implements IItineraryService {
    *
    * @param {string} tripId
    * @param {string} threadId
-   * @return {*}  {Promise<boolean>}
+   * @return {*} {Promise<boolean>}
    * @memberof ItineraryService
    */
   public async deleteItineraryByTripId(tripId: string, threadId: string): Promise<boolean> {
@@ -203,7 +226,7 @@ export class ItineraryService implements IItineraryService {
   }
 
   /**
-   * Validate the trip
+   * Validate the trip.
    *
    * @private
    * @param {string} tripId

@@ -3,6 +3,7 @@ import { BaseRepository } from "@/repositories/base.repository";
 import { IItinerary } from "@/interfaces/IModel/trip-planning/itinerary.model.interfaces";
 import { IItineraryRepository } from "@/interfaces/IRepository/user(traveler)/trip-planning/itinerary/itinerary.repository.interface";
 import { ItineraryModel } from "@/models/user(traveler)/trip-planning/itinerary/itinerary.model";
+import { UpdateQuery } from "mongoose";
 
 @injectable()
 export class ItineraryRepository
@@ -23,7 +24,7 @@ export class ItineraryRepository
 
   public async updateByTripId(
     tripId: string,
-    data: Partial<IItinerary>,
+    data: UpdateQuery<IItinerary>,
   ): Promise<IItinerary | null> {
     return this.updateOne({ tripId }, data);
   }

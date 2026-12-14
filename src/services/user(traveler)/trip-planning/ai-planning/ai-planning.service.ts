@@ -117,6 +117,13 @@ export class AIPlanningService {
       trip._id.toString(),
     );
 
+    const existingItinerary = await this._itineraryService.getItineraryByTripId(
+      trip._id.toString(),
+      currentThreadId,
+    );
+
+    const hasExistingItinerary = Boolean(existingItinerary);
+
     // ============================================================
     // PROCESS MESSAGE THROUGH LANGGRAPH
     // ============================================================
@@ -125,6 +132,7 @@ export class AIPlanningService {
       userMessage,
       currentThreadId,
       trip._id.toString(),
+      hasExistingItinerary,
     );
 
     // ============================================================
@@ -300,13 +308,20 @@ export class AIPlanningService {
         requirements: result.tripRequirements,
         title: result.generatedItinerary.title,
         days: result.generatedItinerary.days,
+        generationReason: result.generationReason,
       });
 
       console.log("Saved itinerary:", savedItinerary);
 
-      // Queue ingestion without waiting for the worker to finish.
+      console.log("========== RAG INGESTION CHECK ==========");
+      console.log("Generation reason:", result.generationReason);
+      console.log("Reused existing template:", result.reusedExistingTemplate);
+      console.log("Saved itinerary template ID:", savedItinerary.templateId);
+      console.log("==========================================");
+
+      // Queue ingestion when a fresh template needs to be created.
       if (!result.reusedExistingTemplate && !savedItinerary.templateId) {
-        console.log("[Itinerary] New itinerary generated. Starting RAG ingestion.");
+        console.log("[Itinerary] Fresh RAG ingestion required. Starting ingestion.");
 
         await this._itineraryIngestionQueue.addJob({
           itineraryId: savedItinerary._id.toString(),
