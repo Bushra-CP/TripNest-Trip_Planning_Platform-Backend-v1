@@ -74,6 +74,9 @@ Which route would you like to search for first?`;
 
       return {
         transportationSearch: {
+          plannedFrom: null,
+          plannedTo: null,
+
           source: null,
           destination: null,
           travelDate: null,
@@ -159,6 +162,9 @@ Which route would you like to search for first?`;
 
         return {
           transportationSearch: {
+            plannedFrom: source,
+            plannedTo: destination,
+
             source,
             destination,
             travelDate: null,
@@ -195,6 +201,9 @@ Which route would you like to search for first?`;
 
     return {
       transportationSearch: {
+        plannedFrom: source,
+        plannedTo: destination,
+
         source,
         destination,
         travelDate,

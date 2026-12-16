@@ -33,6 +33,8 @@ import { ItineraryScheduleService } from "../../itinerary/itinerary-schedule.ser
 import { TransportationIntentService } from "../../trip-cost/public-transport/transportation-intent.service";
 import { ITerminalDiscoveryService } from "@/interfaces/IServices/user(traveler)/trip-planning/trip-cost/terminal-discovery.service.interface";
 import { Command } from "@langchain/langgraph";
+import { ITripExpenseService } from "@/interfaces/IServices/user(traveler)/trip-planning/trip-expense.service.interface";
+import { ILogger } from "@/shared/logger/ILogger";
 
 interface TerminalSelectionInput {
   sourceTerminalId: string;
@@ -48,6 +50,9 @@ export class TripGraphService {
   private readonly checkpointerInitialization: Promise<void>;
 
   constructor(
+    @inject(TYPES.Logger)
+    private readonly _logger: ILogger,
+
     @inject(TYPES.TripExtractionService)
     private readonly _tripExtractionService: TripExtractionService,
 
@@ -112,6 +117,10 @@ export class TripGraphService {
     // Terminal discovery service.
     @inject(TYPES.TerminalDiscoveryService)
     private readonly _terminalDiscoveryService: ITerminalDiscoveryService,
+
+    // Trip expense service.
+    @inject(TYPES.TripExpenseService)
+    private readonly _tripExpenseService: ITripExpenseService,
   ) {
     /*
      * The LangGraph checkpointer stores the graph state after each
@@ -133,6 +142,8 @@ export class TripGraphService {
 
     // Create the trip-planning graph.
     this.graph = createTripGraph(
+      this._logger,
+
       this._tripExtractionService,
       this._tripDateService,
       this._tripStateService,
@@ -158,6 +169,9 @@ export class TripGraphService {
       // Transportation services.
       this._transportationIntentService,
       this._terminalDiscoveryService,
+
+      // Trip expense service.
+      this._tripExpenseService,
 
       // Checkpointer.
       this.checkpointer,
