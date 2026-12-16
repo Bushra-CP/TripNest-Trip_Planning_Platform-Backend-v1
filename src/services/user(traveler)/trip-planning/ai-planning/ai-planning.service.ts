@@ -177,9 +177,38 @@ export class AIPlanningService {
       // ------------------------------------------------------------
 
       if (result.transportationSearch.status === "NEEDS_INPUT") {
-        console.log("[Public Transport] Waiting for missing transportation locations.");
+        console.log("[Public Transport] Waiting for missing transportation details.");
 
-        reply = result.response || "Please provide your departure city and destination.";
+        const { source, destination, travelDate } = result.transportationSearch;
+
+        // Preserve a specific validation or clarification message from LangGraph.
+        if (result.response) {
+          reply = result.response;
+        } else {
+          const missingDetails: string[] = [];
+
+          if (!source) {
+            missingDetails.push("your departure city");
+          }
+
+          if (!destination) {
+            missingDetails.push("your destination");
+          }
+
+          if (!travelDate) {
+            missingDetails.push("your travel date");
+          }
+
+          if (missingDetails.length === 1 && !travelDate) {
+            reply = "On which date would you like to travel?";
+          } else {
+            const lastDetail = missingDetails.pop();
+
+            reply = `Please provide ${missingDetails.join(", ")}${
+              missingDetails.length > 0 ? " and " : ""
+            }${lastDetail}.`;
+          }
+        }
       }
 
       // ------------------------------------------------------------

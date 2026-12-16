@@ -25,33 +25,52 @@ export class TripDateService {
   }
 
   /**
+   * Extracts a date phrase from a complete user message.
+   *
+   * Examples:
+   * "On 20th December" -> "20th December"
+   * "December 20, 2027" -> "December 20, 2027"
+   * "Tomorrow" -> "Tomorrow"
+   * "Next Friday" -> "Next Friday"
+   */
+  public extractTransportationDate(userMessage: string): string | null {
+    const month =
+      "(?:january|jan|february|feb|march|mar|april|apr|may|june|jun|july|jul|august|aug|september|sept|sep|october|oct|november|nov|december|dec)";
+
+    const weekday = "(?:sunday|monday|tuesday|wednesday|thursday|friday|saturday)";
+
+    const datePattern = new RegExp(
+      String.raw`\b(day after tomorrow|tomorrow|yesterday|today|(?:next\s+|this\s+)?${weekday}|\d{4}-\d{1,2}-\d{1,2}|\d{1,2}(?:st|nd|rd|th)?\s+${month}(?:\s+\d{4})?|${month}\s+\d{1,2}(?:,?\s+\d{4})?)\b`,
+      "i",
+    );
+
+    const match = userMessage.match(datePattern);
+
+    return match?.[0] ?? null;
+  }
+
+  /**
    * Validates and normalizes transportation travel dates.
    *
    * Rules:
-   * 1. If the user mentions a year, preserve it.
-   * 2. If the user doesn't mention a year, use the current year.
+   * 1. Preserve an explicitly mentioned year.
+   * 2. Use the current year when no year is mentioned.
    * 3. Reject dates that have already passed.
    * 4. Support natural-language and relative dates.
    */
-  public validateTransportationDate(
-    dateValue: string,
-    userMessage: string,
-  ): TransportationDateResult {
+  public validateTransportationDate(dateValue: string): TransportationDateResult {
     const normalizedDate = dateValue.trim();
 
-    const hasExplicitYear = /\b(19|20)\d{2}\b/.test(userMessage);
+    const hasExplicitYear = /\b(19|20)\d{2}\b/.test(normalizedDate);
 
-    // Resolve relative dates such as tomorrow and weekdays.
     const resolvedDate = this.resolveDate(normalizedDate);
 
-    // Check whether the input was a relative date.
     const isRelativeDate =
-      /^(today|tomorrow|day after tomorrow)$/i.test(normalizedDate) ||
+      /^(today|tomorrow|day after tomorrow|yesterday)$/i.test(normalizedDate) ||
       /^(next |this )?(sunday|monday|tuesday|wednesday|thursday|friday|saturday)$/i.test(
         normalizedDate,
       );
 
-    // Parse the date into year, month and day.
     const parsedDate = this.parseDate(resolvedDate);
 
     if (!parsedDate) {
@@ -69,15 +88,10 @@ export class TripDateService {
 
     today.setHours(0, 0, 0, 0);
 
-    // For ordinary dates without an explicitly mentioned year,
-    // use the current year.
-    //
-    // Relative dates already contain the correct calculated year.
     if (!hasExplicitYear && !isRelativeDate) {
       year = today.getFullYear();
     }
 
-    // Construct the travel date.
     const travelDate = new Date(year, month - 1, day);
 
     // Validate the actual calendar date.
@@ -123,7 +137,6 @@ export class TripDateService {
   private parseDate(dateValue: string): { year: number; month: number; day: number } | null {
     const normalizedDate = dateValue.trim().toLowerCase();
 
-    // Format: YYYY-MM-DD
     const isoMatch = normalizedDate.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);
 
     if (isoMatch) {
@@ -161,7 +174,6 @@ export class TripDateService {
       dec: 12,
     };
 
-    // Remove ordinal suffixes: 1st, 2nd, 3rd, 24th.
     const cleanedDate = normalizedDate
       .replace(/(\d+)(st|nd|rd|th)\b/g, "$1")
       .replace(/,/g, "")
@@ -227,6 +239,12 @@ export class TripDateService {
 
     if (normalizedDate === "day after tomorrow") {
       today.setDate(today.getDate() + 2);
+
+      return this.formatDate(today);
+    }
+
+    if (normalizedDate === "yesterday") {
+      today.setDate(today.getDate() - 1);
 
       return this.formatDate(today);
     }

@@ -26,6 +26,11 @@ export const createResolveTransportationSearchNode = (
         : undefined,
     );
 
+    // Extract the date using Gemini first.
+    // If Gemini fails, use TripDateService.
+    const extractedTravelDate =
+      extracted.travelDate ?? tripDateService.extractTransportationDate(state.userMessage);
+
     // Check whether this is a general transportation
     // request for a trip with multiple destinations.
     const isMultiDestinationRequest =
@@ -34,7 +39,6 @@ export const createResolveTransportationSearchNode = (
       !extracted.destination &&
       state.tripRequirements.destinations.length > 1;
 
-    // Ask the user which route they want to search.
     if (isMultiDestinationRequest) {
       const route = [
         state.tripRequirements.source,
@@ -105,11 +109,7 @@ Which route would you like to search for first?`;
       null;
 
     // Resolve travel date.
-    let travelDate =
-      extracted.travelDate ??
-      previousSearch?.travelDate ??
-      state.tripRequirements.startDate ??
-      null;
+    let travelDate = extractedTravelDate ?? previousSearch?.travelDate ?? null;
 
     const sourceOrigin = extracted.source
       ? "USER_MESSAGE"
@@ -127,13 +127,11 @@ Which route would you like to search for first?`;
           ? "TRIP_REQUIREMENTS"
           : null;
 
-    let travelDateOrigin = extracted.travelDate
+    let travelDateOrigin = extractedTravelDate
       ? "USER_MESSAGE"
       : previousSearch?.travelDate
         ? previousSearch.travelDateOrigin
-        : state.tripRequirements.startDate
-          ? "TRIP_REQUIREMENTS"
-          : null;
+        : null;
 
     const conversationHistory = [...(state.conversationHistory ?? [])];
 
@@ -148,13 +146,10 @@ Which route would you like to search for first?`;
     }
 
     // Validate a newly extracted travel date.
-    if (extracted.travelDate) {
-      console.log("[Trip Graph] Validating transportation travel date:", extracted.travelDate);
+    if (extractedTravelDate) {
+      console.log("[Trip Graph] Validating transportation travel date:", extractedTravelDate);
 
-      const dateResult = tripDateService.validateTransportationDate(
-        extracted.travelDate,
-        state.userMessage,
-      );
+      const dateResult = tripDateService.validateTransportationDate(extractedTravelDate);
 
       // Stop the search if the travel date is invalid.
       if (!dateResult.isValid) {
@@ -187,7 +182,7 @@ Which route would you like to search for first?`;
       travelDateOrigin = "USER_MESSAGE";
     }
 
-    const status = source && destination ? "READY" : "NEEDS_INPUT";
+    const status = source && destination && travelDate ? "READY" : "NEEDS_INPUT";
 
     console.log("[Trip Graph] Transportation search resolved:", {
       source,

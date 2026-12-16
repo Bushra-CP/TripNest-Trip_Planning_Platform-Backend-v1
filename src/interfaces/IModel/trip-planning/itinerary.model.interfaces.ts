@@ -3,6 +3,7 @@ import { Document, Types } from "mongoose";
 // Individual day in an itinerary
 export interface IItineraryDay {
   dayNumber: number;
+  destination?: string | undefined;
   title: string;
   description: string;
   stops: IItineraryStop[];

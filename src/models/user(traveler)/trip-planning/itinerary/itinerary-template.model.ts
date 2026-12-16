@@ -37,6 +37,10 @@ const itineraryDaySchema = new Schema(
       type: Number,
       required: true,
     },
+    destination: {
+      type: String,
+      trim: true,
+    },
     title: {
       type: String,
       required: true,

@@ -203,6 +203,10 @@ export class TripGraphService {
         tripId,
         hasExistingItinerary,
 
+        // Reset previous skip action for every new user message.
+        skipPublicTransport: false,
+        response: "",
+
         ragContext: [],
         ragSources: [],
         requestRoute: "none",

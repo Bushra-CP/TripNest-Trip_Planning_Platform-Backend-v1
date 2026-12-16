@@ -184,8 +184,10 @@ export class TripExpenseService implements ITripExpenseService {
   }
 
   /**
-   * Add a new expense or update an existing public transport expense
-   * for the same journey segment.
+   * Add a new trip expense.
+   *
+   * Each confirmed public transport booking is saved
+   * as a separate expense.
    */
   async addExpense(data: CreateTripExpensePayload): Promise<ITripExpense> {
     await this.validateTrip(data.tripId, data.threadId);
@@ -207,61 +209,11 @@ export class TripExpenseService implements ITripExpenseService {
       }
     }
 
-    // Handle replacement for public transport expenses.
-    if (data.category === "PUBLIC_TRANSPORT") {
-      const existingExpenses = await this._tripExpenseRepository.findByTripIdAndCategory(
-        data.tripId,
-        "PUBLIC_TRANSPORT",
-      );
-
-      const from = String(data.details?.from ?? "")
-        .trim()
-        .toLowerCase();
-      const to = String(data.details?.to ?? "")
-        .trim()
-        .toLowerCase();
-
-      const existingExpense = existingExpenses.find((expense) => {
-        const existingFrom = String(expense.details?.from ?? "")
-          .trim()
-          .toLowerCase();
-
-        const existingTo = String(expense.details?.to ?? "")
-          .trim()
-          .toLowerCase();
-
-        return existingFrom === from && existingTo === to;
-      });
-
-      if (existingExpense) {
-        const updatedExpense = await this._tripExpenseRepository.updateById(
-          existingExpense._id.toString(),
-          {
-            title: data.title,
-            amount,
-            currency: data.currency ?? "INR",
-            costType: data.costType,
-            status: data.status ?? "AVAILABLE",
-            source: data.source ?? null,
-            details: data.details ?? {},
-            pricePerPassenger: data.pricePerPassenger ?? null,
-            passengerCount: data.pricePerPassenger != null ? (data.passengerCount ?? 1) : null,
-            splitType: data.splitType,
-            ...this.convertMemberReferences(data),
-          },
-        );
-
-        if (!updatedExpense) {
-          throw new AppError(STATUS_CODES.NOT_FOUND, "Trip expense not found");
-        }
-
-        return updatedExpense;
-      }
-    }
-
-    // Create a new expense if no matching segment exists.
+    // Remove threadId because it is not stored in the expense document.
     const { threadId: _threadId, payments, splitBetween, memberShares, ...expenseData } = data;
 
+    // Always create a new expense.
+    // Do not replace an existing public transport expense.
     return this._tripExpenseRepository.create({
       ...expenseData,
 
