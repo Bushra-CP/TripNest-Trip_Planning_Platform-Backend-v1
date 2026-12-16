@@ -18,18 +18,111 @@ export interface TransportationLocationResult {
   travelDate: string | null;
 }
 
+interface PendingTransportationSearch {
+  source: string | null;
+  destination: string | null;
+}
+
 @injectable()
 export class TransportationIntentService {
   private readonly _ai: GoogleGenAI;
+  private readonly _ai2: GoogleGenAI;
   private readonly _model: string;
+
+  private readonly MAX_RETRIES = 3;
+  private readonly RETRY_DELAY = 1000;
 
   constructor() {
     this._ai = new GoogleGenAI({
-      apiKey: env.GOOGLE_API_KEY2,
+      apiKey: env.GOOGLE_API_KEY6,
+    });
+
+    this._ai2 = new GoogleGenAI({
+      apiKey: env.GOOGLE_API_KEY3,
     });
 
     this._model = env.GEMINI_MODEL;
   }
+
+  // ============================================
+  // GEMINI RETRY HANDLER
+  // ============================================
+
+  private async generateWithRetry(ai: GoogleGenAI, prompt: string): Promise<string> {
+    let lastError: unknown;
+
+    for (let attempt = 1; attempt <= this.MAX_RETRIES; attempt++) {
+      try {
+        console.log(
+          `[Transportation Intent] Gemini request attempt ${attempt}/${this.MAX_RETRIES}`,
+        );
+
+        const response = await ai.models.generateContent({
+          model: this._model,
+          contents: prompt,
+          config: {
+            temperature: 0,
+            responseMimeType: "application/json",
+          },
+        });
+
+        const responseText = response.text?.trim();
+
+        if (!responseText) {
+          throw new Error("Empty Gemini response.");
+        }
+
+        return responseText;
+      } catch (error) {
+        lastError = error;
+
+        console.error(
+          `[Transportation Intent] Gemini request failed on attempt ${attempt}:`,
+          error,
+        );
+
+        if (attempt === this.MAX_RETRIES || !this.isRetryableError(error)) {
+          break;
+        }
+
+        const delay = this.RETRY_DELAY * Math.pow(2, attempt - 1);
+
+        console.log(`[Transportation Intent] Retrying Gemini request in ${delay}ms...`);
+
+        await this.delay(delay);
+      }
+    }
+
+    throw lastError instanceof Error ? lastError : new Error("Gemini request failed.");
+  }
+
+  private isRetryableError(error: unknown): boolean {
+    if (!error || typeof error !== "object") {
+      return false;
+    }
+
+    const apiError = error as {
+      status?: number;
+      message?: string;
+    };
+
+    const status = apiError.status;
+
+    // Temporary server or rate-limit errors.
+    if (status === 429 || status === 500 || status === 502 || status === 503 || status === 504) {
+      return true;
+    }
+
+    return false;
+  }
+
+  private delay(ms: number): Promise<void> {
+    return new Promise((resolve) => setTimeout(resolve, ms));
+  }
+
+  // ============================================
+  // TRANSPORTATION INTENT DETECTION
+  // ============================================
 
   async detectIntent(userMessage: string): Promise<TransportationIntentResult> {
     const prompt = `
@@ -42,6 +135,7 @@ for available public transportation options.
 Possible intents:
 
 1. SEARCH
+
 The user explicitly wants to see, find, check, or explore
 available public transportation options.
 
@@ -54,6 +148,7 @@ Examples:
 - Can I see the available transportation options?
 
 2. NORMAL
+
 The user is providing travel requirements, answering a planning
 question, or discussing transportation without explicitly
 requesting available options.
@@ -98,20 +193,7 @@ ${JSON.stringify(userMessage)}
 `;
 
     try {
-      const response = await this._ai.models.generateContent({
-        model: this._model,
-        contents: prompt,
-        config: {
-          temperature: 0,
-          responseMimeType: "application/json",
-        },
-      });
-
-      const responseText = response.text?.trim();
-
-      if (!responseText) {
-        return this.getNormalResult();
-      }
+      const responseText = await this.generateWithRetry(this._ai, prompt);
 
       const parsed: unknown = JSON.parse(responseText);
 
@@ -123,7 +205,9 @@ ${JSON.stringify(userMessage)}
       const validated = schema.safeParse(parsed);
 
       if (!validated.success) {
-        return this.getNormalResult();
+        console.error("[Transportation Intent] Invalid intent response:", validated.error);
+
+        return this.detectIntentFallback(userMessage);
       }
 
       if (validated.data.intent === "NORMAL") {
@@ -141,18 +225,80 @@ ${JSON.stringify(userMessage)}
         modes,
       };
     } catch (error) {
-      console.error("[Transportation Intent] Failed to detect intent:", error);
+      console.error(
+        "[Transportation Intent] Gemini intent detection failed. Using rule-based fallback:",
+        error,
+      );
 
-      return this.getNormalResult();
+      return this.detectIntentFallback(userMessage);
     }
   }
 
+  // ============================================
+  // RULE-BASED INTENT FALLBACK
+  // ============================================
+
+  private detectIntentFallback(userMessage: string): TransportationIntentResult {
+    const message = userMessage.toLowerCase().trim();
+
+    // Words and phrases indicating an explicit search request.
+    const searchPatterns = [
+      /\b(options?|option|availability|available)\b/i,
+      /\b(show|find|search|check|explore|look\s+for)\b/i,
+      /\b(what|which)\s+(flights?|trains?|buses?|transportation)\b/i,
+      /\b(can|could|may)\s+i\s+(see|check|find|explore)\b/i,
+      /\bi\s+want\s+to\s+(know|see|check|find|explore)\b/i,
+    ];
+
+    const transportationPattern =
+      /\b(flights?|airlines?|air\s+travel|trains?|railways?|buses?|public\s+transport|transportation|transport|travel\s+options?)\b/i;
+
+    const hasTransportation = transportationPattern.test(message);
+
+    const hasSearchIntent = searchPatterns.some((pattern) => pattern.test(message));
+
+    if (!hasTransportation || !hasSearchIntent) {
+      console.log("[Transportation Intent] Fallback: NORMAL message.");
+
+      return this.getNormalResult();
+    }
+
+    const modes: TransportationMode[] = [];
+
+    if (/\b(bus|buses)\b/i.test(message)) {
+      modes.push("BUS");
+    }
+
+    if (/\b(train|trains|railway|railways)\b/i.test(message)) {
+      modes.push("TRAIN");
+    }
+
+    if (/\b(flight|flights|airline|airlines)\b/i.test(message)) {
+      modes.push("FLIGHT");
+    }
+
+    // General transportation search without a specific mode.
+    if (modes.length === 0) {
+      modes.push("BUS", "TRAIN", "FLIGHT");
+    }
+
+    const result: TransportationIntentResult = {
+      intent: "SEARCH",
+      modes: [...new Set(modes)],
+    };
+
+    console.log("[Transportation Intent] Rule-based fallback detected:", result);
+
+    return result;
+  }
+
+  // ============================================
+  // LOCATION EXTRACTION
+  // ============================================
+
   async extractLocations(
     userMessage: string,
-    pendingSearch?: {
-      source: string | null;
-      destination: string | null;
-    },
+    pendingSearch?: PendingTransportationSearch,
   ): Promise<TransportationLocationResult> {
     const pendingContext = pendingSearch
       ? `
@@ -221,20 +367,7 @@ ${JSON.stringify(userMessage)}
 `;
 
     try {
-      const response = await this._ai.models.generateContent({
-        model: this._model,
-        contents: prompt,
-        config: {
-          temperature: 0,
-          responseMimeType: "application/json",
-        },
-      });
-
-      const responseText = response.text?.trim();
-
-      if (!responseText) {
-        throw new Error("Empty location extraction response.");
-      }
+      const responseText = await this.generateWithRetry(this._ai2, prompt);
 
       const parsed: unknown = JSON.parse(responseText);
 
@@ -247,18 +380,66 @@ ${JSON.stringify(userMessage)}
       const validated = schema.safeParse(parsed);
 
       if (!validated.success) {
-        console.error("[Transportation Intent] Invalid extraction response:", validated.error);
+        console.error(
+          "[Transportation Intent] Invalid location extraction response:",
+          validated.error,
+        );
 
-        throw new Error("Invalid transportation location response.");
+        return this.getLocationFallback(userMessage, pendingSearch);
       }
 
       return validated.data;
     } catch (error) {
-      console.error("[Transportation Intent] Failed to extract locations:", error);
+      console.error("[Transportation Intent] Location extraction failed. Using fallback:", error);
 
-      throw error;
+      return this.getLocationFallback(userMessage, pendingSearch);
     }
   }
+
+  // ============================================
+  // RULE-BASED LOCATION FALLBACK
+  // ============================================
+
+  private getLocationFallback(
+    userMessage: string,
+    pendingSearch?: PendingTransportationSearch,
+  ): TransportationLocationResult {
+    let source = pendingSearch?.source ?? null;
+    let destination = pendingSearch?.destination ?? null;
+
+    const routePattern = /\bfrom\s+(.+?)\s+to\s+(.+?)(?=\s+(?:on|by|for|during)\b|[?.!,]|$)/i;
+
+    const routeMatch = userMessage.match(routePattern);
+
+    if (routeMatch?.[1] && routeMatch?.[2]) {
+      source = routeMatch[1].trim();
+      destination = routeMatch[2].trim();
+    } else if (pendingSearch) {
+      // When answering a question about a missing location,
+      // use the latest message as the missing location.
+      const location = userMessage.replace(/[?.!,]/g, "").trim();
+
+      if (!pendingSearch.source && pendingSearch.destination) {
+        source = location;
+      } else if (pendingSearch.source && !pendingSearch.destination) {
+        destination = location;
+      }
+    }
+
+    const result: TransportationLocationResult = {
+      source,
+      destination,
+      travelDate: null,
+    };
+
+    console.log("[Transportation Intent] Location fallback result:", result);
+
+    return result;
+  }
+
+  // ============================================
+  // DEFAULT RESULTS
+  // ============================================
 
   private getEmptyLocationResult(): TransportationLocationResult {
     return {

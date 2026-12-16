@@ -4,11 +4,15 @@ import type { TripGraphState } from "../trip-graph.state";
 
 import { ItineraryGenerationService } from "@/services/user(traveler)/trip-planning/itinerary/itinerary-generation.service";
 import { ItineraryScheduleService } from "@/services/user(traveler)/trip-planning/itinerary/itinerary-schedule.service";
+import { ITripExpenseService } from "@/interfaces/IServices/user(traveler)/trip-planning/trip-expense.service.interface";
+import { ILogger } from "@/shared/logger/ILogger";
 
 export const createGenerateItineraryNode = (
+  logger: ILogger,
   itineraryTemplateRetrievalService: ItineraryTemplateRetrievalService,
   itineraryGenerationService: ItineraryGenerationService,
   itineraryScheduleService: ItineraryScheduleService,
+  tripExpenseService: ITripExpenseService,
 ) => {
   return async (state: TripGraphState): Promise<Partial<TripGraphState>> => {
     console.log("\n========== GENERATE ITINERARY NODE STARTED ==========\n");
@@ -39,6 +43,74 @@ export const createGenerateItineraryNode = (
         };
       }
 
+      // STEP 1.1: Retrieve selected public transportation expenses.
+
+      logger.info("\nSTEP 1.1: RETRIEVING PUBLIC TRANSPORT EXPENSES");
+
+      const publicTransportExpenses = await tripExpenseService.getExpensesByCategory(
+        state.tripId,
+        state.threadId,
+        "PUBLIC_TRANSPORT",
+      );
+
+      logger.info("PUBLIC TRANSPORT EXPENSE COUNT", {
+        count: publicTransportExpenses.length,
+      });
+
+      logger.info("PUBLIC TRANSPORT EXPENSES", {
+        expenses: publicTransportExpenses.map((expense) => ({
+          title: expense.title,
+          status: expense.status,
+          details: expense.details,
+        })),
+      });
+
+      // STEP 1.2: Extract transportation details.
+
+      const selectedTransportJourneys = publicTransportExpenses.map((expense) => {
+        const details = expense.details;
+
+        return {
+          title: expense.title,
+          status: expense.status,
+          mode: details.mode,
+          from: details.from,
+          to: details.to,
+          travelDate: details.travelDate,
+          departure: details.departure,
+          arrival: details.arrival,
+          duration: details.duration,
+        };
+      });
+
+      logger.info("EXTRACTED PUBLIC TRANSPORT JOURNEYS", {
+        journeys: selectedTransportJourneys,
+      });
+
+      // STEP 1.3: Understand the overall trip route.
+
+      const tripRoute = [
+        state.tripRequirements.source,
+        ...state.tripRequirements.destinations.map((destination) => destination.name),
+      ];
+
+      logger.info("OVERALL TRIP ROUTE", {
+        source: state.tripRequirements.source,
+        destinations: state.tripRequirements.destinations,
+        route: tripRoute,
+      });
+
+      logger.info("SELECTED TRANSPORTATION ROUTES", {
+        journeys: selectedTransportJourneys.map((journey) => ({
+          from: journey.from,
+          to: journey.to,
+          departure: journey.departure,
+          arrival: journey.arrival,
+          mode: journey.mode,
+        })),
+      });
+
+      // STEP 1.3: Prepare trip requirements.
       const trip = {
         ...state.tripRequirements,
 

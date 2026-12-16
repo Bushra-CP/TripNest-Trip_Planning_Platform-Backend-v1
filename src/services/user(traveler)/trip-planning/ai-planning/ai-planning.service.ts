@@ -30,6 +30,8 @@ import type { TripRequirements } from "@/interfaces/trip-planning/trip.interface
 
 import type { IPublicTransportResponse } from "@/dtos/user(traveler)/travel-planning/fuel-cost/public-transport.dto";
 import { TripGraphState } from "@/langGraph/trip-graph.state";
+import { ILogger } from "@/shared/logger/ILogger";
+import { PublicTransportSearchRequest } from "@/interfaces/IServices/user(traveler)/trip-planning/trip-cost/public-transport.service.interface";
 
 interface TerminalSelectionInput {
   sourceTerminalId: string;
@@ -39,6 +41,9 @@ interface TerminalSelectionInput {
 @injectable()
 export class AIPlanningService {
   constructor(
+    @inject(TYPES.Logger)
+    private readonly logger: ILogger,
+
     @inject(TYPES.TripGraphService)
     private readonly _tripGraphService: TripGraphService,
 
@@ -538,6 +543,12 @@ export class AIPlanningService {
     tripId: string,
     result: TripGraphState,
   ): Promise<AIChatResult> {
+    this.logger.info("TRANSPORTATION ROUTE DEBUG", {
+      transportationSearch: result.transportationSearch,
+      selectedSourceTerminal: result.terminalSelection.selectedSourceTerminal,
+      selectedDestinationTerminal: result.terminalSelection.selectedDestinationTerminal,
+    });
+
     const selectedSourceTerminal = result.terminalSelection.selectedSourceTerminal;
 
     const selectedDestinationTerminal = result.terminalSelection.selectedDestinationTerminal;
@@ -552,9 +563,15 @@ export class AIPlanningService {
       throw new Error("No transportation modes were selected.");
     }
 
-    const searchRequest = {
+    const searchRequest: PublicTransportSearchRequest = {
+      // Original route from the user's trip
+      plannedFrom: result.transportationSearch.plannedFrom,
+      plannedTo: result.transportationSearch.plannedTo,
+
+      // Actual selected terminal route
       source: selectedSourceTerminal.city,
       destination: selectedDestinationTerminal.city,
+
       travelDate: result.transportationSearch.travelDate,
     };
 
@@ -646,6 +663,8 @@ export class AIPlanningService {
     const segments = response.segments
       .filter((segment) => segment.options.length > 0)
       .map((segment) => ({
+        plannedFrom: segment.plannedFrom,
+        plannedTo: segment.plannedTo,
         from: segment.from,
         to: segment.to,
         travelDate: segment.travelDate,

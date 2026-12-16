@@ -17,7 +17,7 @@ import type { ITerminalDiscoveryService } from "@/interfaces/IServices/user(trav
 // ---------------------------------------------------------
 
 const ai = new GoogleGenAI({
-  apiKey: env.GOOGLE_API_KEY5,
+  apiKey: env.GOOGLE_API_KEY,
 });
 
 // ---------------------------------------------------------

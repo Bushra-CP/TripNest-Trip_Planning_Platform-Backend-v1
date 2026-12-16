@@ -268,8 +268,12 @@ export const tripGraphStateSchema = {
 
   transportationSearch: z
     .object({
+      plannedFrom: z.string().nullable().default(null),
+      plannedTo: z.string().nullable().default(null),
+
       source: z.string().nullable().default(null),
       destination: z.string().nullable().default(null),
+
       travelDate: z.string().nullable().default(null),
 
       sourceOrigin: z.enum(["USER_MESSAGE", "TRIP_REQUIREMENTS"]).nullable().default(null),
@@ -281,8 +285,12 @@ export const tripGraphStateSchema = {
       status: z.enum(["NOT_STARTED", "READY", "NEEDS_INPUT"]).default("NOT_STARTED"),
     })
     .default({
+      plannedFrom: null,
+      plannedTo: null,
+
       source: null,
       destination: null,
+
       travelDate: null,
 
       sourceOrigin: null,

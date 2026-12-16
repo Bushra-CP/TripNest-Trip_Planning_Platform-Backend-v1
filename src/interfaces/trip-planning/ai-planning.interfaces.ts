@@ -7,6 +7,8 @@ import { ITerminal } from "@/dtos/user(traveler)/travel-planning/fuel-cost/termi
 export type MessageRole = "user" | "assistant";
 
 export interface PublicTransportMessageSegment {
+  plannedFrom: string | null;
+  plannedTo: string | null;
   from: string;
   to: string;
   travelDate: string | null;

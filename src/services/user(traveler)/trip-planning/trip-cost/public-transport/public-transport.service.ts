@@ -21,7 +21,18 @@ import {
 } from "@/dtos/user(traveler)/travel-planning/fuel-cost/public-transport.dto";
 
 import { IYaanmitraService } from "@/interfaces/IServices/user(traveler)/trip-planning/trip-cost/yaanmitra.service.interface";
+
 import { TransportationMode } from "./transportation-intent.service";
+
+interface TransportationSegment {
+  // Original planned route
+  plannedFrom: string | null;
+  plannedTo: string | null;
+
+  // Actual route used for transportation search
+  from: string;
+  to: string;
+}
 
 @injectable()
 export class PublicTransportService implements IPublicTransportService {
@@ -41,7 +52,10 @@ export class PublicTransportService implements IPublicTransportService {
     requestedModes?: TransportationMode[],
     searchRequest?: PublicTransportSearchRequest,
   ): Promise<IPublicTransportResponse> {
-    // Check whether the trip exists.
+    // ============================================================
+    // STEP 1: VALIDATE TRIP
+    // ============================================================
+
     const trip = await this._tripRepository.findById(tripId);
 
     if (!trip) {
@@ -56,24 +70,31 @@ export class PublicTransportService implements IPublicTransportService {
       throw new AppError(STATUS_CODES.NOT_FOUND, ErrorMessages.TRIP_REQUIREMENTS_NOT_FOUND);
     }
 
-    // ------------------------------------------------------------
-    // STEP 1: PREPARE JOURNEY SEGMENTS
-    // ------------------------------------------------------------
+    // ============================================================
+    // STEP 2: PREPARE JOURNEY SEGMENTS
+    // ============================================================
 
-    let segments: { from: string; to: string }[];
+    let segments: TransportationSegment[];
 
     if (searchRequest) {
       // Independent transportation search.
-      // Use the selected terminals' city names.
+      //
+      // plannedFrom and plannedTo represent the original trip route.
+      // from and to represent the selected terminal cities.
+
       segments = [
         {
+          plannedFrom: searchRequest.plannedFrom,
+          plannedTo: searchRequest.plannedTo,
+
           from: searchRequest.source,
           to: searchRequest.destination,
         },
       ];
     } else {
       // Preserve existing saved-trip behavior.
-      if (!requirements?.source || !requirements?.destinations.length) {
+
+      if (!requirements?.source || !requirements.destinations.length) {
         throw new AppError(STATUS_CODES.NOT_FOUND, ErrorMessages.TRIP_REQUIREMENTS_NOT_FOUND);
       }
 
@@ -87,15 +108,18 @@ export class PublicTransportService implements IPublicTransportService {
         }
 
         return {
+          plannedFrom: from,
+          plannedTo: destination.name,
+
           from,
           to: destination.name,
         };
       });
     }
 
-    // ------------------------------------------------------------
-    // STEP 2: DETERMINE TRANSPORT MODES
-    // ------------------------------------------------------------
+    // ============================================================
+    // STEP 3: DETERMINE TRANSPORT MODES
+    // ============================================================
 
     let selectedModes: string[];
 
@@ -107,13 +131,16 @@ export class PublicTransportService implements IPublicTransportService {
       selectedModes = savedMode ? [savedMode] : [];
     }
 
-    // ------------------------------------------------------------
-    // STEP 3: RESOLVE PLACE IDS AND FETCH ROUTES
-    // ------------------------------------------------------------
+    // ============================================================
+    // STEP 4: RESOLVE PLACE IDS AND FETCH ROUTES
+    // ============================================================
 
     console.log("[Public Transport] Starting transportation search");
+
     console.log("[Public Transport] Segments:", segments);
+
     console.log("[Public Transport] Requested modes:", selectedModes);
+
     console.log("[Public Transport] Search request:", searchRequest);
 
     const resolvedSegments = await Promise.all(
@@ -121,7 +148,10 @@ export class PublicTransportService implements IPublicTransportService {
         try {
           console.log(`[Public Transport] Processing segment ${index + 1}:`, segment);
 
-          // Resolve departure and arrival place IDs.
+          // ----------------------------------------------------
+          // RESOLVE DEPARTURE AND ARRIVAL PLACE IDS
+          // ----------------------------------------------------
+
           console.log("[Public Transport] Resolving place IDs...");
 
           const [fromId, toId] = await Promise.all([
@@ -136,17 +166,34 @@ export class PublicTransportService implements IPublicTransportService {
             toId,
           });
 
+          // ----------------------------------------------------
+          // HANDLE PLACE ID RESOLUTION FAILURE
+          // ----------------------------------------------------
+
           if (!fromId || !toId) {
             console.log("[Public Transport] Place ID resolution failed.");
 
             return {
+              plannedFrom: segment.plannedFrom,
+              plannedTo: segment.plannedTo,
+
               from: segment.from,
               to: segment.to,
-              travelDate: null,
+
+              travelDate: searchRequest
+                ? searchRequest.travelDate
+                : index === 0
+                  ? (requirements?.startDate ?? null)
+                  : null,
+
               status: "UNAVAILABLE",
               options: [],
             };
           }
+
+          // ----------------------------------------------------
+          // DETERMINE TRAVEL DATE
+          // ----------------------------------------------------
 
           const travelDate = searchRequest
             ? (searchRequest.travelDate ?? undefined)
@@ -160,6 +207,10 @@ export class PublicTransportService implements IPublicTransportService {
             travelDate,
             passengers: 1,
           });
+
+          // ----------------------------------------------------
+          // FETCH ROUTE OPTIONS FROM YAANMITRA
+          // ----------------------------------------------------
 
           const routeResponse = await this._yaanmitraService.searchRoutes({
             from: fromId,
@@ -175,6 +226,10 @@ export class PublicTransportService implements IPublicTransportService {
             JSON.stringify(routeResponse.modes, null, 2),
           );
 
+          // ----------------------------------------------------
+          // FILTER REQUESTED TRANSPORT MODES
+          // ----------------------------------------------------
+
           const publicTransportModes = routeResponse.modes.filter((mode) =>
             selectedModes.includes(mode.mode.trim().toLowerCase()),
           );
@@ -185,28 +240,46 @@ export class PublicTransportService implements IPublicTransportService {
             matchedModes: publicTransportModes.map((mode) => mode.mode),
           });
 
+          // ----------------------------------------------------
+          // MAP TRANSPORT OPTIONS
+          // ----------------------------------------------------
+
           const options: IPublicTransportOption[] = publicTransportModes.flatMap((mode) =>
             mode.options.map((option) => {
               const isPerPerson = option.pricePer === "person";
 
               return {
                 mode: option.mode.toUpperCase() as IPublicTransportOption["mode"],
+
                 title: option.title,
+
                 operator: option.operator,
+
                 departure: option.depart,
+
                 arrival: option.arrive,
+
                 duration: option.durationMin,
+
                 price: option.price,
+
                 pricePerTicket: isPerPerson ? option.price : null,
+
                 passengerCount: isPerPerson ? 1 : null,
+
                 pricePer: option.pricePer,
+
                 priceStatus: option.fare.toUpperCase() as "LISTED" | "ESTIMATED",
+
                 priceNote: option.priceNote,
+
                 classes: (option.classes ?? []).map((item) => ({
                   name: item.name,
                   price: item.price,
                 })),
+
                 source: option.source?.url ?? null,
+
                 bookingLinks: option.bookingLinks.map((link) => link.url),
               };
             }),
@@ -214,11 +287,23 @@ export class PublicTransportService implements IPublicTransportService {
 
           console.log("[Public Transport] Final options count:", options.length);
 
+          // ----------------------------------------------------
+          // RETURN SEGMENT
+          // ----------------------------------------------------
+
           return {
+            // Original planned route
+            plannedFrom: segment.plannedFrom,
+            plannedTo: segment.plannedTo,
+
+            // Actual selected terminal route
             from: segment.from,
             to: segment.to,
-            travelDate: routeResponse.date,
+
+            travelDate: travelDate ?? null,
+
             status: options.length > 0 ? "AVAILABLE" : "UNAVAILABLE",
+
             options,
           };
         } catch (error) {
@@ -229,6 +314,10 @@ export class PublicTransportService implements IPublicTransportService {
       }),
     );
 
+    // ============================================================
+    // STEP 5: RETURN TRANSPORTATION RESPONSE
+    // ============================================================
+
     console.log("[Public Transport] Transportation search completed:", resolvedSegments);
 
     return {
@@ -236,6 +325,10 @@ export class PublicTransportService implements IPublicTransportService {
       segments: resolvedSegments,
     };
   }
+
+  // ==============================================================
+  // RESOLVE YAANMITRA PLACE ID
+  // ==============================================================
 
   private async resolvePlaceId(placeName: string): Promise<string | null> {
     console.log(`[Public Transport] Searching Yaanmitra place: ${placeName}`);

@@ -59,10 +59,14 @@ import { createResolveTransportationSearchNode } from "./nodes/resolve-transport
 import { ITerminalDiscoveryService } from "@/interfaces/IServices/user(traveler)/trip-planning/trip-cost/terminal-discovery.service.interface";
 import { createDiscoverTerminalsNode } from "./nodes/discover-terminals.node";
 import { selectTerminalsNode } from "./nodes/select-terminals.node";
+import { ITripExpenseService } from "@/interfaces/IServices/user(traveler)/trip-planning/trip-expense.service.interface";
+import { ILogger } from "@/shared/logger/ILogger";
 
 const TripState = new StateSchema(tripGraphStateSchema);
 
 export const createTripGraph = (
+  logger: ILogger,
+
   tripExtractionService: TripExtractionService,
   tripDateService: TripDateService,
   tripStateService: TripStateService,
@@ -88,6 +92,9 @@ export const createTripGraph = (
   // Transportation services.
   transportationIntentService: TransportationIntentService,
   terminalDiscoveryService: ITerminalDiscoveryService,
+
+  // Trip expense service.
+  tripExpenseService: ITripExpenseService,
 
   checkpointer: MongoDBSaver,
 ) => {
@@ -136,9 +143,11 @@ export const createTripGraph = (
   const detectItineraryIntent = createDetectItineraryIntentNode(itineraryIntentService);
 
   const generateItinerary = createGenerateItineraryNode(
+    logger,
     itineraryTemplateRetrievalService,
     itineraryGenerationService,
     itineraryScheduleService,
+    tripExpenseService,
   );
 
   const validateItineraryModification = createValidateItineraryModificationNode(

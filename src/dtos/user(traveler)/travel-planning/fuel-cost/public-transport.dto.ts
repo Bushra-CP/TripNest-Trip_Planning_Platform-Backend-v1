@@ -39,8 +39,12 @@ export interface IPublicTransportOption {
 }
 
 export interface IPublicTransportSegment {
+  plannedFrom: string | null;
+  plannedTo: string | null;
+
   from: string;
   to: string;
+
   travelDate: string | null;
 
   status: PublicTransportStatus;
