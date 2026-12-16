@@ -2,7 +2,10 @@ import { ItineraryTemplateRetrievalService } from "@/services/user(traveler)/tri
 
 import type { TripGraphState } from "../trip-graph.state";
 
-import { ItineraryGenerationService } from "@/services/user(traveler)/trip-planning/itinerary/itinerary-generation.service";
+import {
+  GeneratedItinerary,
+  ItineraryGenerationService,
+} from "@/services/user(traveler)/trip-planning/itinerary/itinerary-generation.service";
 import { ItineraryScheduleService } from "@/services/user(traveler)/trip-planning/itinerary/itinerary-schedule.service";
 import { ITripExpenseService } from "@/interfaces/IServices/user(traveler)/trip-planning/trip-expense.service.interface";
 import { ILogger } from "@/shared/logger/ILogger";
@@ -65,21 +68,36 @@ export const createGenerateItineraryNode = (
         })),
       });
 
-      // STEP 1.2: Extract transportation details.
+      // Convert optional expense detail values to strings safely.
+      const getString = (value: unknown): string | undefined => {
+        return typeof value === "string" && value.trim().length > 0 ? value.trim() : undefined;
+      };
 
+      // STEP 1.2: Extract transportation details.
       const selectedTransportJourneys = publicTransportExpenses.map((expense) => {
         const details = expense.details;
 
         return {
           title: expense.title,
           status: expense.status,
-          mode: details.mode,
-          from: details.from,
-          to: details.to,
-          travelDate: details.travelDate,
-          departure: details.departure,
-          arrival: details.arrival,
-          duration: details.duration,
+
+          // Original planned route
+          plannedFrom: getString(details.plannedFrom),
+          plannedTo: getString(details.plannedTo),
+
+          // Actual transportation route
+          mode: getString(details.mode) ?? "",
+          from: getString(details.from) ?? "",
+          to: getString(details.to) ?? "",
+
+          // Journey timing
+          travelDate: getString(details.travelDate),
+          departure: getString(details.departure),
+          arrival: getString(details.arrival),
+          duration:
+            typeof details.duration === "number"
+              ? String(details.duration)
+              : getString(details.duration),
         };
       });
 
@@ -239,7 +257,7 @@ export const createGenerateItineraryNode = (
 
       // STEP 5: Reuse template or generate a fresh itinerary
 
-      let generatedItinerary;
+      let generatedItinerary: GeneratedItinerary;
       let reusedExistingTemplate = false;
 
       if (suitableTemplate) {
@@ -285,6 +303,101 @@ export const createGenerateItineraryNode = (
         }
       }
 
+      // Identify the itinerary day for each selected transportation journey.
+      // This is done after itinerary generation so generatedItinerary.days is available.
+      // Identify the itinerary days affected by each saved transportation journey.
+
+      const parseJourneyDate = (value?: string): Date | null => {
+        if (!value) {
+          return null;
+        }
+
+        const date = new Date(value);
+
+        return Number.isNaN(date.getTime()) ? null : date;
+      };
+
+      // Use the trip start date when available.
+      // Otherwise, use the earliest saved journey departure date.
+      const departureDates = selectedTransportJourneys
+        .map((journey) => parseJourneyDate(journey.departure))
+        .filter((date): date is Date => date !== null)
+        .sort((a, b) => a.getTime() - b.getTime());
+
+      const itineraryStartDate = trip.startDate
+        ? parseJourneyDate(trip.startDate)
+        : (departureDates[0] ?? null);
+
+      const transportJourneysWithDay = selectedTransportJourneys.map((journey) => {
+        const departureDate = parseJourneyDate(journey.departure);
+        const arrivalDate = parseJourneyDate(journey.arrival);
+
+        let departureDayNumber: number | null = null;
+        let arrivalDayNumber: number | null = null;
+
+        if (itineraryStartDate) {
+          if (departureDate) {
+            const difference = Math.floor(
+              (Date.UTC(
+                departureDate.getFullYear(),
+                departureDate.getMonth(),
+                departureDate.getDate(),
+              ) -
+                Date.UTC(
+                  itineraryStartDate.getFullYear(),
+                  itineraryStartDate.getMonth(),
+                  itineraryStartDate.getDate(),
+                )) /
+                (1000 * 60 * 60 * 24),
+            );
+
+            if (difference >= 0) {
+              departureDayNumber = difference + 1;
+            }
+          }
+
+          if (arrivalDate) {
+            const difference = Math.floor(
+              (Date.UTC(arrivalDate.getFullYear(), arrivalDate.getMonth(), arrivalDate.getDate()) -
+                Date.UTC(
+                  itineraryStartDate.getFullYear(),
+                  itineraryStartDate.getMonth(),
+                  itineraryStartDate.getDate(),
+                )) /
+                (1000 * 60 * 60 * 24),
+            );
+
+            if (difference >= 0) {
+              arrivalDayNumber = difference + 1;
+            }
+          }
+        }
+
+        const affectedDayNumbers = Array.from(
+          new Set(
+            [departureDayNumber, arrivalDayNumber].filter(
+              (dayNumber): dayNumber is number => dayNumber !== null,
+            ),
+          ),
+        );
+
+        return {
+          ...journey,
+          departureDayNumber,
+          arrivalDayNumber,
+          affectedDayNumbers,
+        };
+      });
+
+      logger.info("TRANSPORT JOURNEYS WITH ITINERARY DAYS", {
+        itineraryStartDate,
+        journeys: transportJourneysWithDay,
+      });
+
+      logger.info("TRANSPORT JOURNEYS WITH ITINERARY DAYS", {
+        journeys: transportJourneysWithDay,
+      });
+
       // STEP 6: Schedule each day using travel times and operating hours
 
       console.log("\nSTEP 6: STARTING ITINERARY SCHEDULING");
@@ -321,6 +434,27 @@ export const createGenerateItineraryNode = (
         console.log("DAY SCHEDULE ANALYSIS:");
         console.log(JSON.stringify(analysis, null, 2));
 
+        const publicTransportJourney = transportJourneysWithDay.find((journey) =>
+          journey.affectedDayNumbers.includes(day.dayNumber),
+        );
+
+        let journeyDayRole: "DEPARTURE" | "ARRIVAL" | "IN_TRANSIT" | undefined;
+
+        if (publicTransportJourney) {
+          if (
+            publicTransportJourney.departureDayNumber === day.dayNumber &&
+            publicTransportJourney.arrivalDayNumber === day.dayNumber
+          ) {
+            journeyDayRole = "DEPARTURE";
+          } else if (publicTransportJourney.departureDayNumber === day.dayNumber) {
+            journeyDayRole = "DEPARTURE";
+          } else if (publicTransportJourney.arrivalDayNumber === day.dayNumber) {
+            journeyDayRole = "ARRIVAL";
+          } else {
+            journeyDayRole = "IN_TRANSIT";
+          }
+        }
+
         // Prepare the information for the existing rescheduleDay method.
 
         const scheduledDay = await itineraryGenerationService.rescheduleDay({
@@ -328,6 +462,26 @@ export const createGenerateItineraryNode = (
           travelMode: trip.travelMode!,
           tripType: trip.tripType!,
           preferences: trip.preferences,
+
+          ...(publicTransportJourney && journeyDayRole
+            ? {
+                publicTransportJourney: {
+                  from: publicTransportJourney.from,
+                  to: publicTransportJourney.to,
+                  mode: publicTransportJourney.mode,
+                  dayRole: journeyDayRole,
+                  ...(publicTransportJourney.departure
+                    ? { departure: publicTransportJourney.departure }
+                    : {}),
+                  ...(publicTransportJourney.arrival
+                    ? { arrival: publicTransportJourney.arrival }
+                    : {}),
+                  ...(publicTransportJourney.duration
+                    ? { duration: publicTransportJourney.duration }
+                    : {}),
+                },
+              }
+            : {}),
 
           travelLegs: analysis.travelLegs.map((leg) => ({
             from: leg.from,
@@ -356,10 +510,136 @@ export const createGenerateItineraryNode = (
       }
 
       // Replace the original days with scheduled days.
-
       generatedItinerary = {
         ...generatedItinerary,
         days: scheduledDays,
+      };
+
+      // Add the exact saved public transportation departure and arrival.
+      const formatJourneyTime = (dateTime?: string): string | undefined => {
+        if (!dateTime) return undefined;
+
+        const match = dateTime.match(/T(\d{2}):(\d{2})/);
+
+        if (!match) return undefined;
+
+        let hours = Number(match[1]);
+        const minutes = Number(match[2]);
+
+        if (hours > 23 || minutes > 59) return undefined;
+
+        const period = hours >= 12 ? "PM" : "AM";
+
+        hours = hours % 12 || 12;
+
+        return `${String(hours).padStart(2, "0")}:${String(minutes).padStart(2, "0")} ${period}`;
+      };
+
+      generatedItinerary = {
+        ...generatedItinerary,
+        days: generatedItinerary.days.map((day) => {
+          const journey = transportJourneysWithDay.find((item) =>
+            item.affectedDayNumbers.includes(day.dayNumber),
+          );
+
+          if (!journey) {
+            // No saved transportation booking exists for this day.
+            // Remove generated intercity travel stops, but preserve local travel.
+
+            const dayDetails = [
+              day.title,
+              day.description,
+              ...day.stops.map((stop) => `${stop.name} ${stop.description} ${stop.location ?? ""}`),
+            ]
+              .join(" ")
+              .toLowerCase();
+
+            const routeEndpoints = [
+              trip.source,
+              ...trip.destinations.map((destination) => destination.name),
+            ].filter(
+              (place): place is string => typeof place === "string" && place.trim().length > 0,
+            );
+
+            const containsTripEndpoints =
+              routeEndpoints.length >= 2 &&
+              routeEndpoints.every((place) => dayDetails.includes(place.toLowerCase()));
+
+            if (!containsTripEndpoints) return day;
+
+            const updatedStops = day.stops.filter((stop) => {
+              const activityType = stop.activityType?.trim().toLowerCase() ?? "";
+
+              const isTravelStop = activityType === "travel" || activityType === "transportation";
+
+              return !isTravelStop;
+            });
+
+            return {
+              ...day,
+              stops: updatedStops,
+            };
+          }
+
+          const isDepartureDay = journey.departureDayNumber === day.dayNumber;
+          const isArrivalDay = journey.arrivalDayNumber === day.dayNumber;
+
+          if (!isDepartureDay && !isArrivalDay) return day;
+
+          // Remove generated intercity transportation stops.
+          const existingStops = day.stops.filter((stop) => {
+            const activityType = stop.activityType?.trim().toLowerCase() ?? "";
+
+            return activityType !== "travel" && activityType !== "transportation";
+          });
+
+          const journeyStop = isDepartureDay
+            ? {
+                name: `${journey.mode} departure: ${journey.from} to ${journey.to}`,
+                description: `Board the ${journey.mode} transportation at ${journey.from} for the journey to ${journey.to}. This is based on your saved booking.`,
+                activityType: "travel",
+                location: journey.from,
+                ...(formatJourneyTime(journey.departure)
+                  ? { startTime: formatJourneyTime(journey.departure) }
+                  : {}),
+              }
+            : {
+                name: `${journey.mode} arrival: ${journey.from} to ${journey.to}`,
+                description: `Arrive at ${journey.to} from ${journey.from} according to your saved booking.`,
+                activityType: "travel",
+                location: journey.to,
+                ...(formatJourneyTime(journey.arrival)
+                  ? { startTime: formatJourneyTime(journey.arrival) }
+                  : {}),
+              };
+
+          const updatedStops = [...existingStops, journeyStop];
+
+          // Keep stops in chronological order when their times are available.
+          const toMinutes = (time?: string): number => {
+            if (!time) return Number.MAX_SAFE_INTEGER;
+
+            const match = time.match(/^(\d{1,2}):(\d{2})\s*(AM|PM)$/i);
+
+            if (!match) return Number.MAX_SAFE_INTEGER;
+
+            let hours = Number(match[1]);
+            const minutes = Number(match[2]);
+            const period = match[3]!.toUpperCase();
+
+            if (period === "AM" && hours === 12) hours = 0;
+            if (period === "PM" && hours !== 12) hours += 12;
+
+            return hours * 60 + minutes;
+          };
+
+          updatedStops.sort((a, b) => toMinutes(a.startTime) - toMinutes(b.startTime));
+
+          return {
+            ...day,
+            stops: updatedStops,
+          };
+        }),
       };
 
       console.log("\nALL ITINERARY DAYS SCHEDULED SUCCESSFULLY");

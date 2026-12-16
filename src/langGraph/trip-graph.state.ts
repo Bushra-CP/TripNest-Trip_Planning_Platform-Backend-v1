@@ -200,6 +200,7 @@ const itineraryStopSchema = z.object({
 
 const itineraryDaySchema = z.object({
   dayNumber: z.number(),
+  destination: z.string().optional(),
   title: z.string(),
   description: z.string(),
   stops: z.array(itineraryStopSchema),
