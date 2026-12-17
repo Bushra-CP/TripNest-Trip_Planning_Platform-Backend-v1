@@ -35,6 +35,20 @@ export type TransportationMode = "BUS" | "TRAIN" | "FLIGHT";
 
 export type TransportationIntent = "SEARCH" | "NORMAL";
 
+export type JourneyDirection = "OUTBOUND" | "RETURN";
+
+export interface OutboundBooking {
+  source: string;
+  destination: string;
+
+  selectedSourceTerminal: ITerminal;
+  selectedDestinationTerminal: ITerminal;
+
+  modes: TransportationMode[];
+
+  travelDate: string | null;
+}
+
 export interface TransportationIntentResult {
   intent: TransportationIntent;
   modes: TransportationMode[];
@@ -51,6 +65,12 @@ export interface TripGraphState {
   // Transportation intent
   transportationIntent: TransportationIntentResult;
 
+  // Current journey direction
+  journeyDirection: JourneyDirection;
+
+  // Confirmed outbound booking
+  outboundBooking: OutboundBooking | null;
+
   // Indicates whether the user skipped public transportation options.
   skipPublicTransport: boolean;
 
@@ -65,6 +85,12 @@ export interface TripGraphState {
   };
 
   transportationSearch: TransportationSearchState;
+
+  returnRouteConfirmation: {
+    status: "PENDING" | "CONFIRMED" | "REJECTED";
+    source: string;
+    destination: string;
+  } | null;
 
   // Confirmation message for a saved public transportation expense.
   publicTransportConfirmationMessage: string | null;
@@ -247,6 +273,25 @@ export const tripGraphStateSchema = {
       modes: [],
     }),
 
+  // Current journey direction
+  journeyDirection: z.enum(["OUTBOUND", "RETURN"]).default("OUTBOUND"),
+
+  // Confirmed outbound booking
+  outboundBooking: z
+    .object({
+      source: z.string(),
+      destination: z.string(),
+
+      selectedSourceTerminal: z.any(),
+      selectedDestinationTerminal: z.any(),
+
+      modes: z.array(z.enum(["BUS", "TRAIN", "FLIGHT"])),
+
+      travelDate: z.string().nullable(),
+    })
+    .nullable()
+    .default(null),
+
   skipPublicTransport: z.boolean().default(false),
 
   terminalSelection: z
@@ -300,6 +345,15 @@ export const tripGraphStateSchema = {
 
       status: "NOT_STARTED",
     }),
+
+  returnRouteConfirmation: z
+    .object({
+      status: z.enum(["PENDING", "CONFIRMED", "REJECTED"]),
+      source: z.string(),
+      destination: z.string(),
+    })
+    .nullable()
+    .default(null),
 
   publicTransportConfirmationMessage: z.string().nullable().default(null),
 

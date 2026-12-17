@@ -106,6 +106,7 @@ export const createTripGraph = (
   const resolveTransportationSearch = createResolveTransportationSearchNode(
     transportationIntentService,
     tripDateService,
+    itineraryIntentService,
   );
 
   const discoverTerminals = createDiscoverTerminalsNode(terminalDiscoveryService);

@@ -25,27 +25,36 @@ export const createDiscoverTerminalsNode = (
       };
     }
 
-    // Discover departure and arrival terminals.
-    const result = await terminalDiscoveryService.discoverTerminals({
-      source,
-      destination,
-      modes,
-    });
+    try {
+      // Discover departure and arrival terminals.
+      const result = await terminalDiscoveryService.discoverTerminals({
+        source,
+        destination,
+        modes,
+      });
 
-    console.log("[Trip Graph] Terminal discovery completed.");
+      console.log("[Trip Graph] Terminal discovery completed.");
 
-    return {
-      terminalSelection: {
-        sourceTerminals: result.source.terminals,
-        destinationTerminals: result.destination.terminals,
+      return {
+        terminalSelection: {
+          sourceTerminals: result.source.terminals,
+          destinationTerminals: result.destination.terminals,
 
-        selectedSourceTerminal: null,
-        selectedDestinationTerminal: null,
+          selectedSourceTerminal: null,
+          selectedDestinationTerminal: null,
 
-        status: "PENDING" as const,
-      },
+          status: "PENDING" as const,
+        },
 
-      response: "Please select your departure and arrival terminals.",
-    };
+        response: "Please select your departure and arrival terminals.",
+      };
+    } catch (error) {
+      console.error("[Trip Graph] Terminal discovery failed:", error);
+
+      return {
+        response:
+          "I couldn't retrieve the transportation terminals right now. Your selected route, travel date, and transportation mode are saved. Please try again shortly.",
+      };
+    }
   };
 };

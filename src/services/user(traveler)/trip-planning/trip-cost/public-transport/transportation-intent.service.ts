@@ -1,7 +1,9 @@
 import { env } from "@/config/env";
+import { TYPES } from "@/di/types";
 import { GoogleGenAI } from "@google/genai";
-import { injectable } from "inversify";
+import { inject, injectable } from "inversify";
 import { z } from "zod";
+import { ILogger } from "../../../../../shared/logger/ILogger";
 
 export type TransportationMode = "BUS" | "TRAIN" | "FLIGHT";
 
@@ -32,13 +34,16 @@ export class TransportationIntentService {
   private readonly MAX_RETRIES = 3;
   private readonly RETRY_DELAY = 1000;
 
-  constructor() {
+  constructor(
+    @inject(TYPES.Logger)
+    private readonly logger: ILogger,
+  ) {
     this._ai = new GoogleGenAI({
       apiKey: env.GOOGLE_API_KEY6,
     });
 
     this._ai2 = new GoogleGenAI({
-      apiKey: env.GOOGLE_API_KEY3,
+      apiKey: env.GOOGLE_API_KEY7,
     });
 
     this._model = env.GEMINI_MODEL;
@@ -132,20 +137,22 @@ an AI travel planning application.
 Determine whether the user explicitly wants to SEARCH
 for available public transportation options.
 
-Possible intents:
+POSSIBLE INTENTS:
 
 1. SEARCH
 
-The user explicitly wants to see, find, check, or explore
-available public transportation options.
+The user wants to search for, book, reserve, or find
+public transportation for a journey.
 
 Examples:
 - Show me available trains to Delhi.
 - Find flights from Kochi to Bangalore.
-- I want to check bus options.
-- Show me both trains and flights.
-- What public transportation is available to Munnar?
-- Can I see the available transportation options?
+- I want to book a train from Mumbai to Palakkad.
+- I want to book a return journey from Mumbai to Palakkad.
+- I want to travel back to Kochi on 24th December.
+- Book a return flight from Mumbai to Kochi.
+- Find a bus from Palakkad to Bangalore.
+- I want to know the transportation options for this trip.
 
 2. NORMAL
 
@@ -169,26 +176,42 @@ TRANSPORTATION MODES:
 
 IMPORTANT RULES:
 
-- Identify every transportation mode explicitly requested.
-- A request for trains and flights must return both modes.
-- If the user asks for public transportation generally,
-  return BUS, TRAIN and FLIGHT.
-- If the user does not specify a mode but clearly asks to
-  explore available transportation, return all three modes.
-- Do not classify a travel preference as SEARCH.
+- Identify only transportation modes explicitly mentioned
+  in the current user message.
+
+- If the user explicitly requests trains and flights,
+  return both TRAIN and FLIGHT.
+
+- If the user asks for transportation options generally
+  without specifying a mode, return an empty modes array.
+
+- Never automatically return all three transportation modes.
+
+- Do not assume a transportation mode from previous messages,
+  previous journeys, or trip requirements.
+
+- Treat explicit booking and reservation requests as SEARCH.
+
+- Treat return journey booking requests as SEARCH.
+
+- Do not classify a simple travel preference as SEARCH.
+
 - Do not classify a simple mention of a transportation mode as SEARCH.
-- Do not infer SEARCH merely because the conversation is about travel.
+
 - If the intent is NORMAL, return an empty modes array.
+
 - Return valid JSON only.
 
-Required JSON format:
+REQUIRED JSON FORMAT:
 
 {
-  "intent": "SEARCH" | "NORMAL",
-  "modes": ["BUS", "TRAIN", "FLIGHT"]
+  "intent": "SEARCH",
+  "modes": []
 }
 
-User message:
+The modes array must contain only explicitly requested modes.
+
+USER MESSAGE:
 ${JSON.stringify(userMessage)}
 `;
 
@@ -196,6 +219,11 @@ ${JSON.stringify(userMessage)}
       const responseText = await this.generateWithRetry(this._ai, prompt);
 
       const parsed: unknown = JSON.parse(responseText);
+
+      this.logger.info("[Transportation Intent] Gemini raw response", {
+        userMessage,
+        response: parsed,
+      });
 
       const schema = z.object({
         intent: z.enum(["SEARCH", "NORMAL"]),
@@ -205,29 +233,73 @@ ${JSON.stringify(userMessage)}
       const validated = schema.safeParse(parsed);
 
       if (!validated.success) {
-        console.error("[Transportation Intent] Invalid intent response:", validated.error);
+        this.logger.warn("[Transportation Intent] Invalid Gemini response. Using fallback.", {
+          error: validated.error,
+          userMessage,
+        });
 
         return this.detectIntentFallback(userMessage);
       }
 
       if (validated.data.intent === "NORMAL") {
+        const fallbackResult = this.detectIntentFallback(userMessage);
+
+        if (fallbackResult.intent === "SEARCH") {
+          this.logger.info("[Transportation Intent] Fallback identified SEARCH intent", {
+            userMessage,
+            result: fallbackResult,
+          });
+
+          return fallbackResult;
+        }
+
+        this.logger.info("[Transportation Intent] Final detected result", {
+          userMessage,
+          intent: "NORMAL",
+          modes: [],
+        });
+
         return this.getNormalResult();
       }
 
-      const modes = [...new Set(validated.data.modes)];
+      // Identify modes explicitly mentioned in the current message.
+      // Do not blindly trust Gemini's returned modes.
 
-      if (modes.length === 0) {
-        return this.getNormalResult();
+      const explicitModes: TransportationMode[] = [];
+
+      if (/\b(bus|buses)\b/i.test(userMessage)) {
+        explicitModes.push("BUS");
       }
 
-      return {
+      if (/\b(train|trains|railway|railways)\b/i.test(userMessage)) {
+        explicitModes.push("TRAIN");
+      }
+
+      if (/\b(flight|flights|airline|airlines)\b/i.test(userMessage)) {
+        explicitModes.push("FLIGHT");
+      }
+
+      const modes = [...new Set(explicitModes)];
+
+      const result: TransportationIntentResult = {
         intent: "SEARCH",
         modes,
       };
+
+      this.logger.info("[Transportation Intent] Final detected result", {
+        userMessage,
+        intent: result.intent,
+        modes: result.modes,
+      });
+
+      return result;
     } catch (error) {
-      console.error(
-        "[Transportation Intent] Gemini intent detection failed. Using rule-based fallback:",
-        error,
+      this.logger.error(
+        "[Transportation Intent] Gemini intent detection failed. Using rule-based fallback.",
+        {
+          userMessage,
+          error,
+        },
       );
 
       return this.detectIntentFallback(userMessage);
@@ -242,17 +314,24 @@ ${JSON.stringify(userMessage)}
     const message = userMessage.toLowerCase().trim();
 
     // Words and phrases indicating an explicit search request.
+    // Phrases indicating an explicit transportation search or booking.
     const searchPatterns = [
       /\b(options?|option|availability|available)\b/i,
       /\b(show|find|search|check|explore|look\s+for)\b/i,
       /\b(what|which)\s+(flights?|trains?|buses?|transportation)\b/i,
       /\b(can|could|may)\s+i\s+(see|check|find|explore)\b/i,
       /\bi\s+want\s+to\s+(know|see|check|find|explore)\b/i,
+
+      // Booking and reservation requests.
+      /\b(book|booking|reserve|reservation|ticket|tickets)\b/i,
+
+      // Return journey requests.
+      /\b(return\s+journey|return\s+trip|journey\s+back|travel\s+back)\b/i,
     ];
 
+    // Words indicating transportation context.
     const transportationPattern =
-      /\b(flights?|airlines?|air\s+travel|trains?|railways?|buses?|public\s+transport|transportation|transport|travel\s+options?)\b/i;
-
+      /\b(flights?|airlines?|air\s+travel|trains?|railways?|buses?|public\s+transport|transportation|transport|travel\s+options?|journey)\b/i;
     const hasTransportation = transportationPattern.test(message);
 
     const hasSearchIntent = searchPatterns.some((pattern) => pattern.test(message));
@@ -277,17 +356,19 @@ ${JSON.stringify(userMessage)}
       modes.push("FLIGHT");
     }
 
-    // General transportation search without a specific mode.
-    if (modes.length === 0) {
-      modes.push("BUS", "TRAIN", "FLIGHT");
-    }
+    // Keep modes empty when the user has not specified
+    // a transportation mode. The system can ask the user.
 
     const result: TransportationIntentResult = {
       intent: "SEARCH",
       modes: [...new Set(modes)],
     };
 
-    console.log("[Transportation Intent] Rule-based fallback detected:", result);
+    this.logger.info("[Transportation Intent] Fallback detected result", {
+      userMessage,
+      intent: result.intent,
+      modes: result.modes,
+    });
 
     return result;
   }
@@ -407,22 +488,36 @@ ${JSON.stringify(userMessage)}
     let source = pendingSearch?.source ?? null;
     let destination = pendingSearch?.destination ?? null;
 
+    const message = userMessage.trim();
+
+    // Extract an explicitly provided route.
     const routePattern = /\bfrom\s+(.+?)\s+to\s+(.+?)(?=\s+(?:on|by|for|during)\b|[?.!,]|$)/i;
 
-    const routeMatch = userMessage.match(routePattern);
+    const routeMatch = message.match(routePattern);
 
     if (routeMatch?.[1] && routeMatch?.[2]) {
       source = routeMatch[1].trim();
       destination = routeMatch[2].trim();
     } else if (pendingSearch) {
-      // When answering a question about a missing location,
-      // use the latest message as the missing location.
-      const location = userMessage.replace(/[?.!,]/g, "").trim();
+      // Do not treat general requests or dates as locations.
+      const isGeneralRequest =
+        /\b(options?|availability|transportation|transport|journey|trip|travel|booking|book|ticket|tickets|train|trains|bus|buses|flight|flights)\b/i.test(
+          message,
+        );
 
-      if (!pendingSearch.source && pendingSearch.destination) {
-        source = location;
-      } else if (pendingSearch.source && !pendingSearch.destination) {
-        destination = location;
+      const isDate =
+        /\b(today|tomorrow|yesterday|monday|tuesday|wednesday|thursday|friday|saturday|sunday|january|february|march|april|may|june|july|august|september|october|november|december|\d{1,2}(?:st|nd|rd|th)?)\b/i.test(
+          message,
+        );
+
+      if (!isGeneralRequest && !isDate) {
+        const location = message.replace(/[?.!,]/g, "").trim();
+
+        if (!pendingSearch.source && pendingSearch.destination) {
+          source = location;
+        } else if (pendingSearch.source && !pendingSearch.destination) {
+          destination = location;
+        }
       }
     }
 

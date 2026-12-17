@@ -118,7 +118,7 @@ export class AIPlanningService {
     // RETRIEVE PREVIOUS REQUIREMENTS
     // ============================================================
 
-    const previousRequirements = await this._tripRequirementsRepository.findByTripId(
+    const _previousRequirements = await this._tripRequirementsRepository.findByTripId(
       trip._id.toString(),
     );
 
@@ -181,27 +181,48 @@ export class AIPlanningService {
 
         const { source, destination, travelDate } = result.transportationSearch;
 
-        // Preserve a specific validation or clarification message from LangGraph.
+        const modes = result.transportationIntent?.modes ?? [];
+
+        // Preserve specific validation or clarification messages from LangGraph.
         if (result.response) {
           reply = result.response;
         } else {
           const missingDetails: string[] = [];
 
-          if (!source) {
-            missingDetails.push("your departure city");
-          }
+          // Ask for both locations together when both are missing.
+          if (!source && !destination) {
+            missingDetails.push("your departure city and destination");
+          } else {
+            if (!source) {
+              missingDetails.push("your departure city");
+            }
 
-          if (!destination) {
-            missingDetails.push("your destination");
+            if (!destination) {
+              missingDetails.push("your destination");
+            }
           }
 
           if (!travelDate) {
             missingDetails.push("your travel date");
           }
 
-          if (missingDetails.length === 1 && !travelDate) {
-            reply = "On which date would you like to travel?";
+          if (modes.length === 0) {
+            missingDetails.push("your preferred transportation mode (Bus, Train, or Flight)");
+          }
+
+          // Handle individual missing details.
+          if (missingDetails.length === 1) {
+            if (!source && !destination) {
+              reply = "From which city would you like to travel, and what is your destination?";
+            } else if (!travelDate) {
+              reply = "On which date would you like to travel?";
+            } else if (modes.length === 0) {
+              reply = "Which transportation mode would you prefer: Bus, Train, or Flight?";
+            } else {
+              reply = `Please provide ${missingDetails[0]}.`;
+            }
           } else {
+            // Handle multiple missing details together.
             const lastDetail = missingDetails.pop();
 
             reply = `Please provide ${missingDetails.join(", ")}${
@@ -292,11 +313,11 @@ export class AIPlanningService {
     // NORMAL TRIP-PLANNING WORKFLOW
     // ============================================================
 
-    console.info("PREVIOUS TRIP REQUIREMENTS:", previousRequirements);
+    // console.info("PREVIOUS TRIP REQUIREMENTS:", previousRequirements);
 
-    console.info("TRIP STATE:", JSON.stringify(result.tripRequirements, null, 2));
+    // console.info("TRIP STATE:", JSON.stringify(result.tripRequirements, null, 2));
 
-    console.info("TITLE:", result.title);
+    // console.info("TITLE:", result.title);
 
     // Update the trip title when the graph provides one.
     if (result.title) {
@@ -326,9 +347,9 @@ export class AIPlanningService {
 
     const conversationHistory: ChatMessage[] = [...(result.conversationHistory ?? [])];
 
-    console.log("result.itineraryGeneratedNow:", result.itineraryGeneratedNow);
+    // console.log("result.itineraryGeneratedNow:", result.itineraryGeneratedNow);
 
-    console.log("result.generatedItinerary:", result.generatedItinerary);
+    // console.log("result.generatedItinerary:", result.generatedItinerary);
 
     // ============================================================
     // SAVE GENERATED ITINERARY
@@ -345,7 +366,7 @@ export class AIPlanningService {
         generationReason: result.generationReason,
       });
 
-      console.log("Saved itinerary:", savedItinerary);
+      // console.log("Saved itinerary:", savedItinerary);
 
       console.log("========== RAG INGESTION CHECK ==========");
       console.log("Generation reason:", result.generationReason);
@@ -412,7 +433,7 @@ export class AIPlanningService {
     // Persist conversation history.
     await this._tripGraphService.updateConversationHistory(currentThreadId, conversationHistory);
 
-    console.log("PERSISTED CONVERSATION HISTORY:", JSON.stringify(conversationHistory, null, 2));
+    // console.log("PERSISTED CONVERSATION HISTORY:", JSON.stringify(conversationHistory, null, 2));
 
     // ============================================================
     // RETURN NORMAL TRIP-PLANNING RESPONSE
@@ -458,10 +479,10 @@ export class AIPlanningService {
       threadId,
     );
 
-    console.log(
-      "RESTORED CONVERSATION HISTORY:",
-      JSON.stringify(state.conversationHistory, null, 2),
-    );
+    // console.log(
+    //   "RESTORED CONVERSATION HISTORY:",
+    //   JSON.stringify(state.conversationHistory, null, 2),
+    // );
 
     const terminalSelection =
       state.terminalSelection.status === "PENDING"

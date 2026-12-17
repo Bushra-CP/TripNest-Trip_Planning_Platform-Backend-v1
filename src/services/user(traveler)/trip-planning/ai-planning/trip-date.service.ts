@@ -40,7 +40,7 @@ export class TripDateService {
     const weekday = "(?:sunday|monday|tuesday|wednesday|thursday|friday|saturday)";
 
     const datePattern = new RegExp(
-      String.raw`\b(day after tomorrow|tomorrow|yesterday|today|(?:next\s+|this\s+)?${weekday}|\d{4}-\d{1,2}-\d{1,2}|\d{1,2}(?:st|nd|rd|th)?\s+${month}(?:\s+\d{4})?|${month}\s+\d{1,2}(?:,?\s+\d{4})?)\b`,
+      String.raw`\b(day after tomorrow|tomorrow|yesterday|today|(?:next\s+|this\s+)?${weekday}|\d{4}-\d{1,2}-\d{1,2}|\d{1,2}(?:\s*(?:st|nd|rd|th))?\s+${month}(?:\s+\d{4})?|${month}\s+\d{1,2}(?:,?\s+\d{4})?)\b`,
       "i",
     );
 
@@ -81,20 +81,20 @@ export class TripDateService {
       };
     }
 
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+
     // eslint-disable-next-line prefer-const
     let { year, month, day } = parsedDate;
 
-    const today = new Date();
-
-    today.setHours(0, 0, 0, 0);
-
+    // Use the current year when the user doesn't mention a year.
     if (!hasExplicitYear && !isRelativeDate) {
       year = today.getFullYear();
     }
 
-    const travelDate = new Date(year, month - 1, day);
+    let travelDate = new Date(year, month - 1, day);
 
-    // Validate the actual calendar date.
+    // Validate the calendar date.
     if (
       travelDate.getFullYear() !== year ||
       travelDate.getMonth() !== month - 1 ||
@@ -109,7 +109,14 @@ export class TripDateService {
 
     travelDate.setHours(0, 0, 0, 0);
 
-    // Reject past dates.
+    // If no year was provided and the date has passed,
+    // automatically consider the next year.
+    if (!hasExplicitYear && !isRelativeDate && travelDate < today) {
+      year += 1;
+      travelDate = new Date(year, month - 1, day);
+    }
+
+    // Reject explicitly provided dates that are in the past.
     if (travelDate < today) {
       const formattedDate = travelDate.toLocaleDateString("en-IN", {
         day: "numeric",
@@ -175,7 +182,7 @@ export class TripDateService {
     };
 
     const cleanedDate = normalizedDate
-      .replace(/(\d+)(st|nd|rd|th)\b/g, "$1")
+      .replace(/(\d+)\s*(st|nd|rd|th)\b/g, "$1")
       .replace(/,/g, "")
       .replace(/\s+/g, " ")
       .trim();

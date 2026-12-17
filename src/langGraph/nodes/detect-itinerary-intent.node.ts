@@ -670,7 +670,11 @@ export const createDetectItineraryIntentNode = (itineraryIntentService: Itinerar
     // 4A. HANDLE ITINERARY MODIFICATION
     // ------------------------------------------------------------
 
-    if (result.itineraryRequested && result.itineraryAction === "MODIFY") {
+    if (
+      result.itineraryRequested &&
+      result.itineraryAction === "MODIFY" &&
+      state.hasExistingItinerary
+    ) {
       console.log("ITINERARY MODIFICATION REQUEST DETECTED");
 
       const change = await itineraryIntentService.extractModification(

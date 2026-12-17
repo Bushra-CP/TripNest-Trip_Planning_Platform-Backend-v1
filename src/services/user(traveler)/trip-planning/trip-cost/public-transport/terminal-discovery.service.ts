@@ -88,7 +88,7 @@ export class TerminalDiscoveryService implements ITerminalDiscoveryService {
       request.modes,
     );
 
-    console.log("[Terminal Discovery] Departure candidates:", departureCandidates);
+    // console.log("[Terminal Discovery] Departure candidates:", departureCandidates);
 
     // Step 2: Discover arrival terminals using Gemini.
 
@@ -97,7 +97,7 @@ export class TerminalDiscoveryService implements ITerminalDiscoveryService {
       request.modes,
     );
 
-    console.log("[Terminal Discovery] Arrival candidates:", arrivalCandidates);
+    // console.log("[Terminal Discovery] Arrival candidates:", arrivalCandidates);
 
     // Step 3: Retrieve Google Places details.
 
@@ -198,7 +198,7 @@ export class TerminalDiscoveryService implements ITerminalDiscoveryService {
     const candidates: GeminiTerminalCandidate[] = [];
 
     for (const type of terminalTypes) {
-      console.log(`[Terminal Discovery] Searching ${type} terminals for ${city}`);
+      // console.log(`[Terminal Discovery] Searching ${type} terminals for ${city}`);
 
       const prompt = this.buildGeminiPrompt(city, type);
 
@@ -206,7 +206,7 @@ export class TerminalDiscoveryService implements ITerminalDiscoveryService {
         const response = await this.generateGeminiContentWithRetry(prompt);
 
         if (!response.text) {
-          console.warn(`[Terminal Discovery] Empty Gemini response for ${city}.`);
+          // console.warn(`[Terminal Discovery] Empty Gemini response for ${city}.`);
 
           continue;
         }
@@ -216,13 +216,13 @@ export class TerminalDiscoveryService implements ITerminalDiscoveryService {
         try {
           parsed = JSON.parse(response.text) as GeminiTerminalResponse;
         } catch {
-          console.error(`[Terminal Discovery] Invalid Gemini JSON for ${city}, ${type}.`);
+          // console.error(`[Terminal Discovery] Invalid Gemini JSON for ${city}, ${type}.`);
 
           continue;
         }
 
         if (!parsed || !Array.isArray(parsed.terminals)) {
-          console.warn(`[Terminal Discovery] Invalid terminal list for ${city}, ${type}.`);
+          // console.warn(`[Terminal Discovery] Invalid terminal list for ${city}, ${type}.`);
 
           continue;
         }
