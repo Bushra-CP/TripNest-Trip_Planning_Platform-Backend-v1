@@ -46,6 +46,28 @@ export const selectTerminalsNode = async (state: TripGraphState) => {
 
   console.log("[Trip Graph] Terminal selection completed.");
 
+  // Preserve the confirmed outbound booking.
+  // Do not overwrite it when completing a return booking.
+  const outboundBooking =
+    state.journeyDirection === "OUTBOUND"
+      ? {
+          source: selectedSourceTerminal.city,
+          destination: selectedDestinationTerminal.city,
+
+          selectedSourceTerminal,
+          selectedDestinationTerminal,
+
+          modes: state.transportationIntent.modes,
+
+          travelDate: state.transportationSearch.travelDate,
+        }
+      : state.outboundBooking;
+
+  console.log("[Trip Graph] Outbound booking state:", {
+    journeyDirection: state.journeyDirection,
+    outboundBooking,
+  });
+
   return {
     terminalSelection: {
       ...state.terminalSelection,
@@ -55,5 +77,7 @@ export const selectTerminalsNode = async (state: TripGraphState) => {
 
       status: "COMPLETED" as const,
     },
+
+    outboundBooking,
   };
 };

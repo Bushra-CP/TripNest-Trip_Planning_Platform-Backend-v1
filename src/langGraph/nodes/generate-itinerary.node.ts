@@ -304,11 +304,28 @@ export const createGenerateItineraryNode = (
       }
 
       // Identify the itinerary day for each selected transportation journey.
-      // This is done after itinerary generation so generatedItinerary.days is available.
-      // Identify the itinerary days affected by each saved transportation journey.
 
-      const parseJourneyDate = (value?: string): Date | null => {
-        if (!value) {
+      // Parse a date-only value (YYYY-MM-DD) without local timezone shifting.
+      const parseTravelDate = (value: string | null | undefined): Date | null => {
+        if (!value || !/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+          return null;
+        }
+
+        const date = new Date(`${value}T00:00:00.000Z`);
+
+        if (
+          date.getUTCFullYear() !== Number(value.substring(0, 4)) ||
+          date.getUTCMonth() + 1 !== Number(value.substring(5, 7)) ||
+          date.getUTCDate() !== Number(value.substring(8, 10))
+        ) {
+          return null;
+        }
+
+        return date;
+      };
+
+      const parseJourneyDate = (value: string | null | undefined): Date | null => {
+        if (!value || !/^\d{4}-\d{2}-\d{2}(T.*)?$/.test(value)) {
           return null;
         }
 
@@ -317,61 +334,53 @@ export const createGenerateItineraryNode = (
         return Number.isNaN(date.getTime()) ? null : date;
       };
 
-      // Use the trip start date when available.
-      // Otherwise, use the earliest saved journey departure date.
-      const departureDates = selectedTransportJourneys
-        .map((journey) => parseJourneyDate(journey.departure))
+      // Use the trip start date when the user provided one.
+      // Otherwise, use the earliest saved transportation travelDate.
+      // Full departure datetime is a fallback for older expenses without travelDate.
+      const journeyStartDates = selectedTransportJourneys
+        .map(
+          (journey) => parseTravelDate(journey.travelDate) ?? parseJourneyDate(journey.departure),
+        )
         .filter((date): date is Date => date !== null)
         .sort((a, b) => a.getTime() - b.getTime());
 
-      const itineraryStartDate = trip.startDate
-        ? parseJourneyDate(trip.startDate)
-        : (departureDates[0] ?? null);
+      const itineraryStartDate =
+        parseTravelDate(trip.startDate) ??
+        parseJourneyDate(trip.startDate) ??
+        journeyStartDates[0] ??
+        null;
+
+      // Compare calendar dates in UTC so timezone offsets do not shift itinerary days.
+      const getDayNumber = (date: Date): number | null => {
+        if (!itineraryStartDate) {
+          return null;
+        }
+
+        const dateOnly = Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate());
+
+        const startDateOnly = Date.UTC(
+          itineraryStartDate.getUTCFullYear(),
+          itineraryStartDate.getUTCMonth(),
+          itineraryStartDate.getUTCDate(),
+        );
+
+        const difference = Math.floor((dateOnly - startDateOnly) / (1000 * 60 * 60 * 24));
+
+        return difference >= 0 ? difference + 1 : null;
+      };
 
       const transportJourneysWithDay = selectedTransportJourneys.map((journey) => {
-        const departureDate = parseJourneyDate(journey.departure);
+        // The saved travelDate is the primary source for the departure day.
+        const departureDate =
+          parseTravelDate(journey.travelDate) ?? parseJourneyDate(journey.departure);
+
+        // Arrival must contain a full date/datetime to determine its calendar day.
+        // A time-only value does not tell us whether the journey arrived overnight.
         const arrivalDate = parseJourneyDate(journey.arrival);
 
-        let departureDayNumber: number | null = null;
-        let arrivalDayNumber: number | null = null;
+        const departureDayNumber = departureDate ? getDayNumber(departureDate) : null;
 
-        if (itineraryStartDate) {
-          if (departureDate) {
-            const difference = Math.floor(
-              (Date.UTC(
-                departureDate.getFullYear(),
-                departureDate.getMonth(),
-                departureDate.getDate(),
-              ) -
-                Date.UTC(
-                  itineraryStartDate.getFullYear(),
-                  itineraryStartDate.getMonth(),
-                  itineraryStartDate.getDate(),
-                )) /
-                (1000 * 60 * 60 * 24),
-            );
-
-            if (difference >= 0) {
-              departureDayNumber = difference + 1;
-            }
-          }
-
-          if (arrivalDate) {
-            const difference = Math.floor(
-              (Date.UTC(arrivalDate.getFullYear(), arrivalDate.getMonth(), arrivalDate.getDate()) -
-                Date.UTC(
-                  itineraryStartDate.getFullYear(),
-                  itineraryStartDate.getMonth(),
-                  itineraryStartDate.getDate(),
-                )) /
-                (1000 * 60 * 60 * 24),
-            );
-
-            if (difference >= 0) {
-              arrivalDayNumber = difference + 1;
-            }
-          }
-        }
+        const arrivalDayNumber = arrivalDate ? getDayNumber(arrivalDate) : null;
 
         const affectedDayNumbers = Array.from(
           new Set(
@@ -390,11 +399,7 @@ export const createGenerateItineraryNode = (
       });
 
       logger.info("TRANSPORT JOURNEYS WITH ITINERARY DAYS", {
-        itineraryStartDate,
-        journeys: transportJourneysWithDay,
-      });
-
-      logger.info("TRANSPORT JOURNEYS WITH ITINERARY DAYS", {
+        itineraryStartDate: itineraryStartDate?.toISOString().slice(0, 10) ?? null,
         journeys: transportJourneysWithDay,
       });
 
@@ -411,10 +416,8 @@ export const createGenerateItineraryNode = (
 
         let travelDate: string | undefined;
 
-        if (trip.startDate) {
-          const [year, month, date] = trip.startDate.split("-").map(Number);
-
-          const dayDate = new Date(Date.UTC(year!, month! - 1, date!));
+        if (itineraryStartDate) {
+          const dayDate = new Date(itineraryStartDate);
 
           dayDate.setUTCDate(dayDate.getUTCDate() + day.dayNumber - 1);
 

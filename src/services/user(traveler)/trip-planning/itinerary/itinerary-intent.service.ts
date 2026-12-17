@@ -242,25 +242,47 @@ ${JSON.stringify(userMessage)}
    * Detect a YES/NO confirmation for itinerary creation.
    * Modification confirmations are handled by interpretModificationResponse().
    */
-  async detectConfirmation(userMessage: string): Promise<UserConfirmation> {
-    const prompt = `
-You are a confirmation classifier for a travel planning application.
+  async detectConfirmation(
+    userMessage: string,
+    context: "ITINERARY" | "TRANSPORTATION" = "ITINERARY",
+  ): Promise<UserConfirmation> {
+    const contextDescription =
+      context === "TRANSPORTATION"
+        ? "The assistant has suggested a return transportation route and asked the user to confirm it."
+        : "The assistant has asked the user to confirm a pending itinerary creation or deletion request.";
 
-The assistant has asked the user to confirm a pending itinerary creation request.
+    const prompt = `
+You are a confirmation classifier for TripNest, an AI travel planning application.
+
+${contextDescription}
 
 Classify the user's message as YES, NO, or UNCLEAR.
 
 YES means the user clearly agrees or asks the assistant to proceed.
-Examples: "Yes", "Sure, go ahead", "That sounds good", "Please generate it".
+Examples:
+- "Yes"
+- "Sure, go ahead"
+- "That sounds good"
+- "Please proceed"
+- "That's the correct route"
 
 NO means the user clearly rejects or cancels the request.
-Examples: "No", "Don't generate it", "Cancel the request", "I changed my mind".
+Examples:
+- "No"
+- "Don't proceed"
+- "I don't want that"
+- "That's not the route I want"
 
 UNCLEAR means the user asks a question, expresses uncertainty, or requests changes.
-Examples: "Maybe", "Can you explain more?", "I want to change the destination".
+Examples:
+- "Maybe"
+- "Can you explain more?"
+- "I want to change the destination"
+- "Can we take another route?"
 
 Rules:
-- Understand the complete meaning.
+- Understand the complete meaning of the user's message.
+- Consider the confirmation context.
 - Do not classify questions or ambiguous messages as YES.
 - Return valid JSON only.
 
@@ -285,13 +307,15 @@ ${JSON.stringify(userMessage)}
       if (!text) return null;
 
       const parsed: unknown = JSON.parse(text);
+
       const schema = z.object({
         confirmation: z.enum(["YES", "NO", "UNCLEAR"]),
       });
 
       const result = schema.safeParse(parsed);
+
       if (!result.success) {
-        console.error("Invalid itinerary creation confirmation:", result.error.message);
+        console.error("Invalid confirmation response:", result.error.message);
         return null;
       }
 
