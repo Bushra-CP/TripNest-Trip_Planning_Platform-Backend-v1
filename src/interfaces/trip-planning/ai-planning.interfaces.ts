@@ -6,6 +6,8 @@ import { ITerminal } from "@/dtos/user(traveler)/travel-planning/fuel-cost/termi
 
 export type MessageRole = "user" | "assistant";
 
+export type ConversationMessageType = "NORMAL" | "TRANSPORTATION";
+
 export interface PublicTransportMessageSegment {
   plannedFrom: string | null;
   plannedTo: string | null;
@@ -39,6 +41,9 @@ export interface ChatMessage {
   id: string;
   role: MessageRole;
   content: string;
+
+  type?: ConversationMessageType;
+
   ragSources?: RagSource[];
 
   publicTransportContext?: PublicTransportMessageContext;

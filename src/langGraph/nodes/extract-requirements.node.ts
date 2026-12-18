@@ -1,12 +1,30 @@
 import { TripExtractionService } from "@/services/user(traveler)/trip-planning/ai-planning/trip-extraction.service";
 import type { TripGraphState } from "../trip-graph.state";
+import { ILogger } from "@/shared/logger/ILogger";
 
 // Extract trip requirements from the user's message.
-export const createExtractRequirementsNode = (tripExtractionService: TripExtractionService) => {
+export const createExtractRequirementsNode = (
+  tripExtractionService: TripExtractionService,
+  logger: ILogger,
+) => {
   return async (state: TripGraphState): Promise<Partial<TripGraphState>> => {
+    // Exclude transportation-related messages from requirement extraction.
+    const requirementHistory = state.conversationHistory.filter(
+      (message) => message.type !== "TRANSPORTATION",
+    );
+
+    logger.info(
+      "FILTERED REQUIREMENT HISTORY:",
+      requirementHistory.map((message) => ({
+        role: message.role,
+        content: message.content,
+        type: message.type,
+      })),
+    );
+
     const extractionResult = await tripExtractionService.extractTripRequirements(
       state.userMessage,
-      state.conversationHistory,
+      requirementHistory,
       state.currentKnowledgeDestination,
     );
 

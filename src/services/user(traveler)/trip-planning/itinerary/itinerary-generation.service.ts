@@ -147,7 +147,7 @@ export interface RescheduleDayInput {
   tripType: string;
   preferences: string[];
 
-  publicTransportJourney?: {
+  publicTransportJourneys?: {
     from: string;
     to: string;
     mode: string;
@@ -158,7 +158,7 @@ export interface RescheduleDayInput {
     arrival?: string;
 
     duration?: string;
-  };
+  }[];
 
   travelLegs: {
     from: string;
@@ -996,11 +996,21 @@ The startTime and durationMinutes fields are required.
       preferences,
       travelLegs,
       operatingHours,
-      publicTransportJourney,
+      publicTransportJourneys = [],
     } = input;
 
-    // A day spent entirely travelling must not contain sightseeing activities.
-    if (publicTransportJourney?.dayRole === "IN_TRANSIT") {
+    console.log(
+      `Saved public transport journeys for Day ${day.dayNumber}:`,
+      JSON.stringify(publicTransportJourneys, null, 2),
+    );
+
+    // If every saved journey affecting this day is IN_TRANSIT,
+    // no sightseeing activities should be scheduled.
+    const onlyInTransitJourneys =
+      publicTransportJourneys.length > 0 &&
+      publicTransportJourneys.every((journey) => journey.dayRole === "IN_TRANSIT");
+
+    if (onlyInTransitJourneys) {
       return {
         ...day,
         stops: [],
@@ -1014,7 +1024,7 @@ The startTime and durationMinutes fields are required.
     const MAX_ATTEMPTS = 2;
     const API_MAX_ATTEMPTS = 3;
 
-    // Convert HH:MM AM/PM into minutes after midnight.
+    // Convert HH:MM AM/PM or HH:MM into minutes after midnight.
     const toMinutes = (time: string): number | null => {
       const value = time.trim();
 
@@ -1043,6 +1053,7 @@ The startTime and durationMinutes fields are required.
       return null;
     };
 
+    // Extract the time from a saved ISO datetime.
     const getJourneyTimeInMinutes = (dateTime?: string): number | null => {
       if (!dateTime) return null;
 
@@ -1062,7 +1073,7 @@ The startTime and durationMinutes fields are required.
 
     // Convert minutes after midnight into HH:MM AM/PM.
     const formatTime = (totalMinutes: number): string => {
-      const normalizedMinutes = totalMinutes % (24 * 60);
+      const normalizedMinutes = ((totalMinutes % (24 * 60)) + 24 * 60) % (24 * 60);
 
       const hours = Math.floor(normalizedMinutes / 60);
       const minutes = normalizedMinutes % 60;
@@ -1071,6 +1082,20 @@ The startTime and durationMinutes fields are required.
       const displayHours = hours % 12 || 12;
 
       return `${String(displayHours).padStart(2, "0")}:${String(minutes).padStart(2, "0")} ${period}`;
+    };
+
+    // Identify transportation stops so they are not treated as sightseeing.
+    const isJourneyStop = (stop: (typeof day.stops)[number]): boolean => {
+      const activityType = stop.activityType?.trim().toLowerCase() ?? "";
+      const stopName = stop.name.trim().toLowerCase();
+
+      return (
+        activityType === "travel" ||
+        activityType === "transportation" ||
+        /\b(flight|train journey|bus journey|intercity bus|train travel|travel to|travel from|transfer)\b/.test(
+          stopName,
+        )
+      );
     };
 
     let lastSchedulingIssues: string[] = [];
@@ -1102,11 +1127,15 @@ Day description: ${day.description}
 TRAVEL MODE:
 ${travelMode}
 
-SAVED PUBLIC TRANSPORT JOURNEY:
-${JSON.stringify(publicTransportJourney ?? null, null, 2)}
+SAVED PUBLIC TRANSPORT JOURNEYS FOR THIS DAY:
+${JSON.stringify(publicTransportJourneys, null, 2)}
 
-JOURNEY ROLE FOR THIS DAY:
-${publicTransportJourney?.dayRole ?? "NO_SAVED_JOURNEY"}
+JOURNEY ROLES FOR THIS DAY:
+${
+  publicTransportJourneys.length > 0
+    ? publicTransportJourneys.map((journey) => journey.dayRole).join(", ")
+    : "NO_SAVED_JOURNEY"
+}
 
 TRIP TYPE:
 ${tripType}
@@ -1153,35 +1182,29 @@ INSTRUCTIONS:
 10. Consider a reasonable starting time for the day.
     Prefer a practical daytime schedule.
 
-11. SAVED PUBLIC TRANSPORT JOURNEY:
+11. SAVED PUBLIC TRANSPORT JOURNEYS:
 
-    - Use the saved booking as the source of truth.
-    - Never change its actual boarding location, destination,
-      departure time, or arrival time.
+    - There may be multiple saved journeys affecting this day.
+    - Treat every saved booking as the source of truth.
+    - Never change actual boarding locations, destinations,
+      departure times, or arrival times.
 
-    - The journey may span multiple calendar days.
-
-    - If dayRole is DEPARTURE:
-      - Use the saved departure datetime.
+    - For every DEPARTURE journey:
       - Activities must finish before the booked departure.
       - Do not schedule activities during the journey.
-      - Do not invent another departure.
 
-    - If dayRole is ARRIVAL:
-      - Use the saved arrival datetime.
-      - Activities must start only after the booked arrival.
+    - For every ARRIVAL journey:
+      - Activities must start after the booked arrival.
       - Do not schedule activities during the journey.
-      - Do not invent another arrival.
 
-    - If dayRole is IN_TRANSIT:
-      - Do not schedule sightseeing activities.
-      - Preserve the day without adding activities.
+    - For IN_TRANSIT journeys:
+      - Do not schedule sightseeing activities during the journey.
+      - If every journey is IN_TRANSIT, return no activities.
 
-    - Do not replace the actual transportation route with
-      the original planned route.
-
+    - Consider all journeys together.
+    - Do not replace actual terminals with originally planned locations.
     - Do not invent missing departure or arrival times.
-    - Never change the saved booking timestamps.
+    - Never change saved booking timestamps.
 
 12. OPERATING HOURS:
     - Respect the supplied opening and closing times.
@@ -1313,28 +1336,11 @@ Return exactly ${day.stops.length} stops.
         throw new Error(`Invalid generated day schedule: ${result.error.message}`);
       }
 
-      // DEBUG LOGS: Inspect original stops and Gemini's response.
-      console.log("\n========== DEBUG: ORIGINAL DAY STOPS ==========");
+      console.log("\n========== ORIGINAL DAY STOPS ==========");
       console.log(JSON.stringify(day.stops, null, 2));
 
-      console.log("\n========== DEBUG: GEMINI SCHEDULE RESPONSE ==========");
+      console.log("\n========== GEMINI SCHEDULE RESPONSE ==========");
       console.log(JSON.stringify(result.data.stops, null, 2));
-
-      console.log("\n========== DEBUG: STOP NAME COMPARISON ==========");
-
-      day.stops.forEach((originalStop, index) => {
-        const scheduledStop = result.data.stops[index];
-
-        console.log({
-          index,
-          originalStopName: originalStop?.name,
-          scheduledStopName: scheduledStop?.name,
-          originalStopKeys: Object.keys(originalStop ?? {}),
-          scheduledStopKeys: Object.keys(scheduledStop ?? {}),
-        });
-      });
-
-      console.log("====================================================\n");
 
       if (result.data.stops.length !== day.stops.length) {
         throw new Error("Gemini returned an incorrect number of scheduled stops.");
@@ -1408,35 +1414,25 @@ Return exactly ${day.stops.length} stops.
 
       console.log("=============================================\n");
 
-      // Validate the schedule against the user's saved public transport journey.
-      // This is a deterministic TypeScript check; Gemini's prompt is not the only safeguard.
+      // Validate every saved public transportation journey.
       const publicTransportIssues: string[] = [];
 
-      if (publicTransportJourney) {
-        const journeyDeparture = getJourneyTimeInMinutes(publicTransportJourney.departure);
+      for (const journey of publicTransportJourneys) {
+        const journeyDeparture = getJourneyTimeInMinutes(journey.departure);
 
-        const journeyArrival = getJourneyTimeInMinutes(publicTransportJourney.arrival);
+        const journeyArrival = getJourneyTimeInMinutes(journey.arrival);
 
-        // A travel stop represents the journey itself, not sightseeing during the journey.
-        const isJourneyStop = (stop: (typeof updatedStops)[number]): boolean => {
-          const activityType = stop.activityType?.trim().toLowerCase() ?? "";
-          const stopName = stop.name.trim().toLowerCase();
+        console.log("VALIDATING SAVED JOURNEY:", {
+          from: journey.from,
+          to: journey.to,
+          mode: journey.mode,
+          dayRole: journey.dayRole,
+          departure: journey.departure,
+          arrival: journey.arrival,
+        });
 
-          return (
-            activityType === "travel" ||
-            activityType === "transportation" ||
-            /\b(flight|train journey|bus journey|intercity bus|train travel|travel to|travel from|transfer)\b/.test(
-              stopName,
-            )
-          );
-        };
-
-        const isArrivalDay = publicTransportJourney.dayRole === "ARRIVAL";
-
-        const isDepartureDay = publicTransportJourney.dayRole === "DEPARTURE";
-
-        // If both journey times are known, check that no non-travel activity
-        // overlaps the journey interval.
+        // Check activities against the journey interval when both
+        // times belong to the same calendar day.
         if (
           journeyDeparture !== null &&
           journeyArrival !== null &&
@@ -1457,14 +1453,14 @@ Return exactly ${day.stops.length} stops.
 
             if (activityStart < journeyArrival && activityEnd > journeyDeparture) {
               publicTransportIssues.push(
-                `${stop.name} overlaps with the saved ${publicTransportJourney.mode} journey from ${publicTransportJourney.from} to ${publicTransportJourney.to} (${publicTransportJourney.departure} - ${publicTransportJourney.arrival}).`,
+                `${stop.name} overlaps with the saved ${journey.mode} journey from ${journey.from} to ${journey.to} (${journey.departure} - ${journey.arrival}).`,
               );
             }
           }
         }
 
-        // On the arrival day, sightseeing must begin at or after arrival.
-        if (isArrivalDay && journeyArrival !== null) {
+        // On the arrival day, sightseeing must start after arrival.
+        if (journey.dayRole === "ARRIVAL" && journeyArrival !== null) {
           for (const stop of updatedStops) {
             if (isJourneyStop(stop)) {
               continue;
@@ -1474,15 +1470,14 @@ Return exactly ${day.stops.length} stops.
 
             if (activityStart !== null && activityStart < journeyArrival) {
               publicTransportIssues.push(
-                `${stop.name} is scheduled before the saved journey arrives at ${publicTransportJourney.to} (${publicTransportJourney.arrival}).`,
+                `${stop.name} is scheduled before the saved journey arrives at ${journey.to} (${journey.arrival}).`,
               );
             }
           }
         }
 
-        // On the departure day, activities must finish by the departure time.
-        // No additional preparation buffer is assumed because none was provided.
-        if (isDepartureDay && journeyDeparture !== null) {
+        // On the departure day, activities must finish before departure.
+        if (journey.dayRole === "DEPARTURE" && journeyDeparture !== null) {
           for (const stop of updatedStops) {
             if (isJourneyStop(stop)) {
               continue;
@@ -1498,21 +1493,21 @@ Return exactly ${day.stops.length} stops.
 
             if (activityEnd > journeyDeparture) {
               publicTransportIssues.push(
-                `${stop.name} finishes after the saved journey departure time (${publicTransportJourney.departure}) from ${publicTransportJourney.from}.`,
+                `${stop.name} finishes after the saved journey departure time (${journey.departure}) from ${journey.from}.`,
               );
             }
           }
         }
 
-        if (publicTransportJourney.departure && journeyDeparture === null) {
+        if (journey.departure && journeyDeparture === null) {
           publicTransportIssues.push(
-            `The saved journey departure time "${publicTransportJourney.departure}" could not be understood, so its timing cannot be validated.`,
+            `The saved journey departure time "${journey.departure}" could not be understood, so its timing cannot be validated.`,
           );
         }
 
-        if (publicTransportJourney.arrival && journeyArrival === null) {
+        if (journey.arrival && journeyArrival === null) {
           publicTransportIssues.push(
-            `The saved journey arrival time "${publicTransportJourney.arrival}" could not be understood, so its timing cannot be validated.`,
+            `The saved journey arrival time "${journey.arrival}" could not be understood, so its timing cannot be validated.`,
           );
         }
       }
@@ -1576,9 +1571,8 @@ Return exactly ${day.stops.length} stops.
       // Validate operating hours.
       const operatingHourIssues: string[] = [];
 
-      console.log("\n========== DEBUG: OPERATING HOURS DATA ==========");
+      console.log("\n========== OPERATING HOURS DATA ==========");
       console.log(JSON.stringify(operatingHours, null, 2));
-      console.log("=================================================");
 
       for (const stop of updatedStops) {
         const hours = operatingHours.find(
@@ -1680,7 +1674,9 @@ Return exactly ${day.stops.length} stops.
 
         return {
           dayNumber: day.dayNumber,
-          ...(day.destination !== undefined && { destination: day.destination }),
+          ...(day.destination !== undefined && {
+            destination: day.destination,
+          }),
           title: day.title,
           description: day.description,
           stops: updatedStops,

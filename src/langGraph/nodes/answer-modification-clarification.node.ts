@@ -174,6 +174,7 @@ ${state.userMessage}
       id: crypto.randomUUID(),
       role: "assistant",
       content: responseText,
+      type: "NORMAL",
     };
 
     const updatedConversationHistory = [
@@ -182,6 +183,7 @@ ${state.userMessage}
         id: crypto.randomUUID(),
         role: "user" as const,
         content: state.userMessage,
+        type: "NORMAL" as const,
       },
       assistantMessage,
     ];

@@ -36,6 +36,7 @@ export const createResolveTransportationSearchNode = (
           id: randomUUID(),
           role: "user",
           content: state.userMessage,
+          type: "TRANSPORTATION",
         });
       }
     };
