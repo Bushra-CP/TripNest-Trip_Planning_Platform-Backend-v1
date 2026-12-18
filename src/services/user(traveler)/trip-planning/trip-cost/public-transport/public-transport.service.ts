@@ -337,20 +337,15 @@ export class PublicTransportService implements IPublicTransportService {
 
     console.log(`[Public Transport] Places returned for ${placeName}:`, places);
 
-    const matchingPlaces = places.filter(
-      (place) => place.name.trim().toLowerCase() === placeName.trim().toLowerCase(),
-    );
-
-    console.log(`[Public Transport] Exact matches for ${placeName}:`, matchingPlaces);
-
-    if (matchingPlaces.length !== 1) {
-      console.log(
-        `[Public Transport] Expected exactly one match for ${placeName}, found ${matchingPlaces.length}`,
-      );
-
-      return null;
+    // Use the place ID when exactly one result is returned.
+    if (places.length === 1) {
+      return places[0]?.id ?? null;
     }
 
-    return matchingPlaces[0]?.id ?? null;
+    console.log(
+      `[Public Transport] Could not uniquely resolve ${placeName}. Found ${places.length} results.`,
+    );
+
+    return null;
   }
 }

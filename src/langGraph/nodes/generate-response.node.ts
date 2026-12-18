@@ -837,6 +837,7 @@ Never expose internal system processes.
       id: crypto.randomUUID(),
       role: "assistant",
       content: confirmationMessage ? `${confirmationMessage}\n\n${response.text}` : response.text,
+      type: confirmationMessage ? "TRANSPORTATION" : "NORMAL",
     };
 
     if (!state.skipPublicTransport && state.ragSources.length > 0) {
@@ -873,10 +874,14 @@ Never expose internal system processes.
           updatedConversationHistory[transportMessageIndex] = {
             ...messageWithoutTransportContext,
             content: response.text,
+            type: "TRANSPORTATION",
           };
         }
       } else {
-        updatedConversationHistory.push(assistantMessage);
+        updatedConversationHistory.push({
+          ...assistantMessage,
+          type: "TRANSPORTATION",
+        });
       }
     } else if (confirmationMessage) {
       // Confirmation is a button action, not a new user message.
@@ -890,6 +895,7 @@ Never expose internal system processes.
           id: crypto.randomUUID(),
           role: "user" as const,
           content: state.userMessage,
+          type: "NORMAL",
         },
         assistantMessage,
       ];

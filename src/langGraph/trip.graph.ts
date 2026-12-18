@@ -113,7 +113,7 @@ export const createTripGraph = (
 
   const selectTerminals = selectTerminalsNode;
 
-  const extractRequirements = createExtractRequirementsNode(tripExtractionService);
+  const extractRequirements = createExtractRequirementsNode(tripExtractionService, logger);
 
   const resolveDate = createResolveDateNode(tripDateService);
 

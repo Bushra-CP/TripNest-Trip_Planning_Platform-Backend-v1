@@ -169,7 +169,13 @@ export class AIPlanningService {
           id: randomUUID(),
           role: "user",
           content: userMessage,
+          type: "TRANSPORTATION",
         });
+      } else {
+        conversationHistory[conversationHistory.length - 1] = {
+          ...lastMessage,
+          type: "TRANSPORTATION",
+        };
       }
 
       // ------------------------------------------------------------
@@ -257,6 +263,7 @@ export class AIPlanningService {
         id: randomUUID(),
         role: "assistant",
         content: reply,
+        type: "TRANSPORTATION",
       });
 
       // Persist conversation history only when there is no pending
@@ -418,6 +425,7 @@ export class AIPlanningService {
           id: randomUUID(),
           role: "user",
           content: userMessage,
+          type: "NORMAL",
         });
       }
 
@@ -425,7 +433,7 @@ export class AIPlanningService {
         id: randomUUID(),
         role: "assistant",
         content: reply,
-
+        type: "NORMAL",
         ...(result.ragSources?.length ? { ragSources: result.ragSources } : {}),
       });
     }
@@ -647,6 +655,7 @@ export class AIPlanningService {
       id: randomUUID(),
       role: "assistant",
       content: reply,
+      type: "TRANSPORTATION",
       ...(publicTransportContext ? { publicTransportContext } : {}),
     });
 

@@ -382,13 +382,28 @@ export const createGenerateItineraryNode = (
 
         const arrivalDayNumber = arrivalDate ? getDayNumber(arrivalDate) : null;
 
-        const affectedDayNumbers = Array.from(
-          new Set(
-            [departureDayNumber, arrivalDayNumber].filter(
-              (dayNumber): dayNumber is number => dayNumber !== null,
-            ),
-          ),
-        );
+        const affectedDayNumbers: number[] = [];
+
+        if (departureDayNumber !== null && arrivalDayNumber !== null) {
+          if (arrivalDayNumber >= departureDayNumber) {
+            for (let dayNumber = departureDayNumber; dayNumber <= arrivalDayNumber; dayNumber++) {
+              affectedDayNumbers.push(dayNumber);
+            }
+          } else {
+            // Keep the available dates so an invalid journey can be investigated.
+            affectedDayNumbers.push(departureDayNumber, arrivalDayNumber);
+          }
+        } else if (departureDayNumber !== null) {
+          affectedDayNumbers.push(departureDayNumber);
+        } else if (arrivalDayNumber !== null) {
+          affectedDayNumbers.push(arrivalDayNumber);
+        }
+
+        logger.info("JOURNEY DAY CALCULATION:", {
+          departureDayNumber,
+          arrivalDayNumber,
+          affectedDayNumbers,
+        });
 
         return {
           ...journey,
@@ -437,54 +452,41 @@ export const createGenerateItineraryNode = (
         console.log("DAY SCHEDULE ANALYSIS:");
         console.log(JSON.stringify(analysis, null, 2));
 
-        const publicTransportJourney = transportJourneysWithDay.find((journey) =>
-          journey.affectedDayNumbers.includes(day.dayNumber),
-        );
+        // Get all saved transportation journeys affecting this day.
+        const publicTransportJourneys = transportJourneysWithDay
+          .filter((journey) => journey.affectedDayNumbers.includes(day.dayNumber))
+          .map((journey) => {
+            let dayRole: "DEPARTURE" | "ARRIVAL" | "IN_TRANSIT";
 
-        let journeyDayRole: "DEPARTURE" | "ARRIVAL" | "IN_TRANSIT" | undefined;
+            if (journey.departureDayNumber === day.dayNumber) {
+              dayRole = "DEPARTURE";
+            } else if (journey.arrivalDayNumber === day.dayNumber) {
+              dayRole = "ARRIVAL";
+            } else {
+              dayRole = "IN_TRANSIT";
+            }
 
-        if (publicTransportJourney) {
-          if (
-            publicTransportJourney.departureDayNumber === day.dayNumber &&
-            publicTransportJourney.arrivalDayNumber === day.dayNumber
-          ) {
-            journeyDayRole = "DEPARTURE";
-          } else if (publicTransportJourney.departureDayNumber === day.dayNumber) {
-            journeyDayRole = "DEPARTURE";
-          } else if (publicTransportJourney.arrivalDayNumber === day.dayNumber) {
-            journeyDayRole = "ARRIVAL";
-          } else {
-            journeyDayRole = "IN_TRANSIT";
-          }
-        }
+            return {
+              from: journey.from,
+              to: journey.to,
+              mode: journey.mode,
+              dayRole,
+              ...(journey.departure ? { departure: journey.departure } : {}),
+              ...(journey.arrival ? { arrival: journey.arrival } : {}),
+              ...(journey.duration ? { duration: journey.duration } : {}),
+            };
+          });
 
-        // Prepare the information for the existing rescheduleDay method.
+        logger.info(`PUBLIC TRANSPORT JOURNEYS FOR DAY ${day.dayNumber}`, {
+          journeys: publicTransportJourneys,
+        });
 
         const scheduledDay = await itineraryGenerationService.rescheduleDay({
           day,
           travelMode: trip.travelMode!,
           tripType: trip.tripType!,
           preferences: trip.preferences,
-
-          ...(publicTransportJourney && journeyDayRole
-            ? {
-                publicTransportJourney: {
-                  from: publicTransportJourney.from,
-                  to: publicTransportJourney.to,
-                  mode: publicTransportJourney.mode,
-                  dayRole: journeyDayRole,
-                  ...(publicTransportJourney.departure
-                    ? { departure: publicTransportJourney.departure }
-                    : {}),
-                  ...(publicTransportJourney.arrival
-                    ? { arrival: publicTransportJourney.arrival }
-                    : {}),
-                  ...(publicTransportJourney.duration
-                    ? { duration: publicTransportJourney.duration }
-                    : {}),
-                },
-              }
-            : {}),
+          publicTransportJourneys,
 
           travelLegs: analysis.travelLegs.map((leg) => ({
             from: leg.from,
@@ -508,7 +510,6 @@ export const createGenerateItineraryNode = (
         scheduledDays.push(scheduledDay);
 
         console.log(`DAY ${day.dayNumber} SCHEDULED SUCCESSFULLY`);
-
         console.log(JSON.stringify(scheduledDay, null, 2));
       }
 
@@ -541,14 +542,13 @@ export const createGenerateItineraryNode = (
       generatedItinerary = {
         ...generatedItinerary,
         days: generatedItinerary.days.map((day) => {
-          const journey = transportJourneysWithDay.find((item) =>
-            item.affectedDayNumbers.includes(day.dayNumber),
+          // Get ALL saved journeys affecting this day.
+          const journeys = transportJourneysWithDay.filter((journey) =>
+            journey.affectedDayNumbers.includes(day.dayNumber),
           );
 
-          if (!journey) {
-            // No saved transportation booking exists for this day.
-            // Remove generated intercity travel stops, but preserve local travel.
-
+          // No saved transportation booking exists for this day.
+          if (journeys.length === 0) {
             const dayDetails = [
               day.title,
               day.description,
@@ -570,12 +570,11 @@ export const createGenerateItineraryNode = (
 
             if (!containsTripEndpoints) return day;
 
+            // Remove generated intercity transportation stops.
             const updatedStops = day.stops.filter((stop) => {
               const activityType = stop.activityType?.trim().toLowerCase() ?? "";
 
-              const isTravelStop = activityType === "travel" || activityType === "transportation";
-
-              return !isTravelStop;
+              return activityType !== "travel" && activityType !== "transportation";
             });
 
             return {
@@ -584,11 +583,6 @@ export const createGenerateItineraryNode = (
             };
           }
 
-          const isDepartureDay = journey.departureDayNumber === day.dayNumber;
-          const isArrivalDay = journey.arrivalDayNumber === day.dayNumber;
-
-          if (!isDepartureDay && !isArrivalDay) return day;
-
           // Remove generated intercity transportation stops.
           const existingStops = day.stops.filter((stop) => {
             const activityType = stop.activityType?.trim().toLowerCase() ?? "";
@@ -596,29 +590,46 @@ export const createGenerateItineraryNode = (
             return activityType !== "travel" && activityType !== "transportation";
           });
 
-          const journeyStop = isDepartureDay
-            ? {
+          // Create transportation stops for every saved journey.
+          const journeyStops = journeys.flatMap((journey) => {
+            const stops = [];
+
+            const isDepartureDay = journey.departureDayNumber === day.dayNumber;
+
+            const isArrivalDay = journey.arrivalDayNumber === day.dayNumber;
+
+            // Add departure stop.
+            if (isDepartureDay) {
+              const departureTime = formatJourneyTime(journey.departure);
+
+              stops.push({
                 name: `${journey.mode} departure: ${journey.from} to ${journey.to}`,
                 description: `Board the ${journey.mode} transportation at ${journey.from} for the journey to ${journey.to}. This is based on your saved booking.`,
                 activityType: "travel",
                 location: journey.from,
-                ...(formatJourneyTime(journey.departure)
-                  ? { startTime: formatJourneyTime(journey.departure) }
-                  : {}),
-              }
-            : {
+                ...(departureTime ? { startTime: departureTime } : {}),
+              });
+            }
+
+            // Add arrival stop.
+            if (isArrivalDay) {
+              const arrivalTime = formatJourneyTime(journey.arrival);
+
+              stops.push({
                 name: `${journey.mode} arrival: ${journey.from} to ${journey.to}`,
                 description: `Arrive at ${journey.to} from ${journey.from} according to your saved booking.`,
                 activityType: "travel",
                 location: journey.to,
-                ...(formatJourneyTime(journey.arrival)
-                  ? { startTime: formatJourneyTime(journey.arrival) }
-                  : {}),
-              };
+                ...(arrivalTime ? { startTime: arrivalTime } : {}),
+              });
+            }
 
-          const updatedStops = [...existingStops, journeyStop];
+            return stops;
+          });
 
-          // Keep stops in chronological order when their times are available.
+          const updatedStops = [...existingStops, ...journeyStops];
+
+          // Sort all stops by their start times.
           const toMinutes = (time?: string): number => {
             if (!time) return Number.MAX_SAFE_INTEGER;
 
