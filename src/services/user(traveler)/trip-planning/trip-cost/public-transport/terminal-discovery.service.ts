@@ -1,5 +1,6 @@
 import { GoogleGenAI } from "@google/genai";
 import { injectable } from "inversify";
+import { ChatGroq } from "@langchain/groq";
 
 import { env } from "@/config/env";
 
@@ -17,7 +18,7 @@ import type { ITerminalDiscoveryService } from "@/interfaces/IServices/user(trav
 // ---------------------------------------------------------
 
 const ai = new GoogleGenAI({
-  apiKey: env.GOOGLE_API_KEY,
+  apiKey: env.GOOGLE_API_KEY6,
 });
 
 // ---------------------------------------------------------
@@ -150,39 +151,130 @@ export class TerminalDiscoveryService implements ITerminalDiscoveryService {
   // GEMINI REQUEST WITH RETRY
   // =======================================================
 
-  private async generateGeminiContentWithRetry(prompt: string, maxRetries = 3) {
+  private async generateGeminiContentWithRetry(
+    prompt: string,
+    maxRetries = 3,
+  ): Promise<{ text: string }> {
+    let geminiError: unknown;
+
+    // STEP 1: Try Gemini with retries.
     for (let attempt = 1; attempt <= maxRetries; attempt++) {
       try {
-        return await ai.models.generateContent({
+        const response = await ai.models.generateContent({
           model: env.GEMINI_MODEL,
           contents: prompt,
-
           config: {
             responseMimeType: "application/json",
           },
         });
-      } catch (error: any) {
-        const status = error?.status;
 
-        const isTemporaryError = status === 503 || status === 500;
+        const responseText = response.text?.trim();
 
-        if (!isTemporaryError || attempt === maxRetries) {
-          throw error;
+        if (!responseText) {
+          throw new Error("Gemini returned an empty response.");
         }
 
-        const delay = attempt * 3000;
+        console.log("[Terminal Discovery] Gemini succeeded.");
 
-        console.warn(
-          `[Terminal Discovery] Gemini returned ${status}. ` +
-            `Retrying attempt ${attempt + 1}/${maxRetries} ` +
-            `after ${delay / 1000} seconds.`,
-        );
+        return { text: responseText };
+      } catch (error: any) {
+        geminiError = error;
 
-        await new Promise((resolve) => setTimeout(resolve, delay));
+        const status = error?.status;
+        const isTemporaryError = [429, 500, 502, 503, 504].includes(status);
+
+        if (isTemporaryError && attempt < maxRetries) {
+          const delay = attempt * 3000;
+
+          console.warn(
+            `[Terminal Discovery] Gemini returned ${status}. ` +
+              `Retrying attempt ${attempt + 1}/${maxRetries} ` +
+              `after ${delay / 1000} seconds.`,
+          );
+
+          await new Promise((resolve) => setTimeout(resolve, delay));
+          continue;
+        }
+
+        console.error("[Terminal Discovery] Gemini failed. Switching to Groq fallback.", error);
+
+        break;
       }
     }
 
-    throw new Error("Gemini request failed after maximum retries.");
+    // STEP 2: Try Groq API 2, then Groq API 3.
+    const groqConfigurations = [
+      {
+        name: "Groq API 2",
+        apiKey: env.GROQ_API_KEY4,
+      },
+      {
+        name: "Groq API 3",
+        apiKey: env.GROQ_API_KEY5,
+      },
+    ];
+
+    for (const configuration of groqConfigurations) {
+      if (!configuration.apiKey) {
+        console.warn(`[Terminal Discovery] ${configuration.name} API key is missing. Skipping.`);
+        continue;
+      }
+
+      try {
+        console.log(`[Terminal Discovery] Trying ${configuration.name}...`);
+
+        const groq = new ChatGroq({
+          apiKey: configuration.apiKey,
+          model: env.GROQ_MODEL,
+          temperature: 0,
+          maxRetries: 1,
+        });
+
+        // Ask for JSON in the prompt. This avoids modelKwargs, which is not
+        // supported by the installed ChatGroqInput type in this project.
+        const response = await groq.invoke(prompt);
+
+        let responseText = "";
+
+        if (typeof response.content === "string") {
+          responseText = response.content;
+        } else if (Array.isArray(response.content)) {
+          responseText = response.content
+            .map((part) => {
+              if (typeof part === "string") {
+                return part;
+              }
+
+              if (typeof part === "object" && part !== null && "text" in part) {
+                return String(part.text);
+              }
+
+              return "";
+            })
+            .join("");
+        }
+
+        responseText = responseText.trim();
+
+        if (!responseText) {
+          throw new Error(`${configuration.name} returned an empty response.`);
+        }
+
+        console.log(`[Terminal Discovery] ${configuration.name} succeeded.`);
+
+        return { text: responseText };
+      } catch (error) {
+        console.error(`[Terminal Discovery] ${configuration.name} failed:`, error);
+      }
+    }
+
+    // STEP 3: All providers failed.
+    console.error("[Terminal Discovery] Gemini and both Groq APIs failed.");
+
+    throw new Error(
+      "Terminal discovery failed. Gemini and Groq fallback providers are unavailable.",
+      { cause: geminiError },
+    );
   }
 
   // =======================================================
@@ -297,6 +389,7 @@ Requirements:
 10. Do not mark upcoming terminals as operational.
 11. Return a maximum of 10 relevant terminals.
 12. For airports, return the airport itself rather than separate terminal buildings.
+13. Return valid JSON only, without markdown code fences or explanations.
 
 Return valid JSON only:
 

@@ -1,4 +1,5 @@
 import { GoogleGenAI } from "@google/genai";
+import { ChatGroq } from "@langchain/groq";
 import { injectable } from "inversify";
 import { z } from "zod";
 import { env } from "@/config/env";
@@ -10,6 +11,10 @@ import type {
   IItineraryTemplate,
 } from "@/interfaces/IModel/trip-planning/itinerary.model.interfaces";
 import { AppError } from "@/shared/errors/app.error";
+
+type GeminiGenerationConfig = NonNullable<
+  Parameters<GoogleGenAI["models"]["generateContent"]>[0]["config"]
+>;
 
 // Validate each stop in the generated itinerary.
 const itineraryStopSchema = z
@@ -152,6 +157,8 @@ export interface RescheduleDayInput {
     to: string;
     mode: string;
 
+    journeyType: "OUTBOUND" | "INTERMEDIATE" | "RETURN" | "UNCLASSIFIED";
+
     dayRole: "DEPARTURE" | "ARRIVAL" | "IN_TRANSIT";
 
     departure?: string;
@@ -159,6 +166,34 @@ export interface RescheduleDayInput {
 
     duration?: string;
   }[];
+
+  destination?: string | undefined;
+  travelDate?: string | undefined;
+  mustVisitPlaces?: string[];
+  excludedPlaces?: string[];
+  refreshAnalysis?: (day: IItineraryDay) => Promise<{
+    travelLegs: {
+      from: string;
+      to: string;
+      durationMinutes: number | null;
+      status: "ESTIMATED" | "UNAVAILABLE";
+    }[];
+    operatingHours: {
+      stopName: string;
+      status: "COMPATIBLE" | "INCOMPATIBLE" | "UNKNOWN" | "NEEDS_DATE_CHECK";
+      operatingHoursStatus: "AVAILABLE" | "CLOSED" | "UNKNOWN" | "OPEN_24_HOURS";
+      openingTime: string | null;
+      closingTime: string | null;
+      lastEntryTime: string | null;
+      operatingPeriods: {
+        day: number;
+        dayName: string;
+        openingTime: string;
+        closingTime: string;
+      }[];
+      issues: string[];
+    }[];
+  }>;
 
   travelLegs: {
     from: string;
@@ -184,9 +219,21 @@ export interface RescheduleDayInput {
   }[];
 }
 
+export interface SavedTransportJourney {
+  journeyType: "OUTBOUND" | "INTERMEDIATE" | "RETURN" | "UNCLASSIFIED";
+  mode: string;
+  from: string;
+  to: string;
+  travelDate?: string | undefined;
+  departure?: string | undefined;
+  arrival?: string | undefined;
+  duration?: string | undefined;
+}
+
 @injectable()
 export class ItineraryGenerationService {
   private readonly _ai: GoogleGenAI;
+  private readonly _groq: ChatGroq;
   private readonly _model: string;
 
   constructor() {
@@ -195,11 +242,109 @@ export class ItineraryGenerationService {
     });
 
     this._model = env.GEMINI_MODEL;
+
+    // Groq is the fallback provider when Gemini is temporarily unavailable.
+    this._groq = new ChatGroq({
+      apiKey: env.GROQ_API_KEY4,
+      model: env.GROQ_MODEL,
+      temperature: 0.2,
+      maxRetries: 3,
+    });
+  }
+
+  /**
+   * Generate a response with Gemini first and Groq as a fallback.
+   * Only temporary provider/API availability errors trigger the fallback.
+   * Application errors and successful-but-invalid model responses are
+   * handled by the existing parsing and validation code below.
+   */
+  private async generateWithFallback(
+    prompt: string,
+    config: GeminiGenerationConfig,
+  ): Promise<string> {
+    const maxGeminiAttempts = 3;
+    const temporaryStatuses = [429, 500, 502, 503, 504];
+
+    for (let attempt = 1; attempt <= maxGeminiAttempts; attempt++) {
+      try {
+        console.log(`Gemini API attempt ${attempt}/${maxGeminiAttempts}`);
+
+        const response = await this._ai.models.generateContent({
+          model: this._model,
+          contents: prompt,
+          config,
+        });
+
+        const responseText = response.text?.trim();
+
+        if (!responseText) {
+          throw new Error("Gemini returned an empty response.");
+        }
+
+        return responseText;
+      } catch (error) {
+        const status =
+          (error as { status?: number; response?: { status?: number } })?.status ??
+          (error as { response?: { status?: number } })?.response?.status;
+        const isTemporaryError = status !== undefined && temporaryStatuses.includes(status);
+
+        if (!isTemporaryError) {
+          throw error;
+        }
+
+        if (attempt < maxGeminiAttempts) {
+          const delay = attempt * 2000;
+          console.warn(
+            `Gemini temporarily unavailable (${status}). Retrying in ${delay / 1000} seconds...`,
+          );
+          await new Promise((resolve) => setTimeout(resolve, delay));
+          continue;
+        }
+
+        console.warn(
+          `Gemini failed after ${maxGeminiAttempts} attempts (${status}). Switching to Groq fallback.`,
+        );
+
+        const groqResponse = await this._groq.invoke(prompt);
+        const content = groqResponse.content;
+        const groqText =
+          typeof content === "string"
+            ? content
+            : Array.isArray(content)
+              ? content
+                  .map((part) => {
+                    if (typeof part === "string") return part;
+                    if (part && typeof part === "object" && "text" in part) {
+                      return String(part.text);
+                    }
+                    return "";
+                  })
+                  .join("")
+              : "";
+
+        const cleanedGroqText = groqText
+          .trim()
+          .replace(/^```(?:json)?\s*/i, "")
+          .replace(/\s*```$/, "");
+
+        if (!cleanedGroqText) {
+          throw new Error("Groq returned an empty fallback response.", {
+            cause: error,
+          });
+        }
+
+        console.log("Groq fallback response received successfully.");
+        return cleanedGroqText;
+      }
+    }
+
+    throw new Error("Both Gemini and Groq failed to generate a response.");
   }
 
   public async generateItinerary(
     requirements: TripRequirements,
     templates: IItineraryTemplate[],
+    transportJourneys: SavedTransportJourney[] = [],
   ): Promise<GeneratedItinerary> {
     if (
       !requirements.source ||
@@ -238,14 +383,24 @@ ${JSON.stringify(template.days, null, 2)}
         ? "Provide an activityType for every stop so excluded activity types can be validated."
         : "Include an activityType when it is useful and known.";
 
+    // Prepare saved transportation bookings as additional planning context.
+    const transportJourneyContext =
+      transportJourneys.length > 0
+        ? JSON.stringify(transportJourneys, null, 2)
+        : "No saved transportation bookings are available.";
+
     const prompt = `
 You are TripNest's AI itinerary generation assistant.
 
 Generate a personalized, day-wise travel itinerary using the user's
-requirements and the reference itinerary templates when available.
+requirements, saved transportation bookings, and reference itinerary
+templates when available.
 
 USER TRIP REQUIREMENTS:
 ${JSON.stringify(requirements, null, 2)}
+
+SAVED TRANSPORTATION BOOKINGS:
+${transportJourneyContext}
 
 REFERENCE ITINERARY TEMPLATES:
 ${templateContext}
@@ -274,19 +429,19 @@ INSTRUCTIONS:
 5. Consider the number of travelers, travel mode, trip type,
    preferences, preferred activities, and additional details.
 
-5. The budget is optional. If it is null, do not invent a budget.
+6. The budget is optional. If it is null, do not invent a budget.
 
-6. The start date is optional. If it is null, use relative day
+7. The start date is optional. If it is null, use relative day
    labels such as Day 1, Day 2, and Day 3.
 
-7. TEMPLATE REUSE AND PERSONALIZATION:
+8. TEMPLATE REUSE AND PERSONALIZATION:
 
    - When relevant reference templates are provided, use them as
      the primary starting point for itinerary generation.
    - Reuse suitable activities, attractions, and day-wise structure
      from the most relevant template.
    - Preserve useful activities from the reference template unless
-     they conflict with the user's requirements.
+     they conflict with the user's requirements or saved bookings.
    - Adapt the itinerary according to the user's destinations,
      trip duration, travel mode, trip type, and preferences.
    - Do not copy irrelevant activities merely because they appear
@@ -294,7 +449,7 @@ INSTRUCTIONS:
    - If no relevant templates are provided, generate the itinerary
      from the user's requirements.
 
-8. MUST-VISIT REQUIREMENTS (HARD CONSTRAINTS):
+9. MUST-VISIT REQUIREMENTS (HARD CONSTRAINTS):
 
    - Every item in mustVisitPlaces MUST be included in the itinerary.
    - Do not silently ignore or replace a requested place or activity.
@@ -310,22 +465,52 @@ INSTRUCTIONS:
    - Do not claim that a requirement is fulfilled unless the
      itinerary actually includes it.
 
-9. Do not include any excluded place or excluded activity type.
+10. Do not include any excluded place or excluded activity type.
 
-10. Treat preferred activities as preferences to include where
+11. Treat preferred activities as preferences to include where
     practical, not as hard requirements.
 
-11. ${activityTypeInstruction}
+12. ${activityTypeInstruction}
 
-12. Do not claim that opening hours, prices, routes, or availability
+13. Do not claim that opening hours, prices, routes, or availability
     have been verified.
 
-13. Do not invent precise travel times or durations without reliable
+14. Do not invent precise travel times or durations without reliable
     supporting information.
 
-14. Include suitable stops for each day.
+15. Include suitable stops for each day.
 
-15. Return only valid JSON. Do not include markdown.
+16. Return only valid JSON. Do not include markdown.
+
+
+SAVED TRANSPORTATION BOOKING CONSTRAINTS:
+
+- Consider all saved transportation bookings when generating
+  the itinerary.
+- Treat the saved departure and arrival dates and times as fixed.
+- Do not change the actual booked routes, dates, or times.
+- Use the journey type to understand whether a booking is outbound,
+  intermediate, or return transportation.
+- Do not schedule sightseeing activities while the traveler
+  is in transit.
+- Do not schedule destination activities before the outbound
+  journey arrives at the destination.
+- On arrival days, schedule activities only after the actual
+  arrival time.
+- Allow reasonable time for rest and local transportation
+  after arrival.
+- On departure days, schedule activities only when sufficient
+  time is available before the actual departure.
+- Respect intermediate journeys between destinations.
+- If a journey spans multiple calendar days, do not schedule
+  sightseeing activities during the intervening travel period.
+- Do not assume that a return journey is booked unless it appears
+  in the saved transportation bookings.
+- Do not invent missing departure or arrival dates and times.
+- Preserve the original trip source, destinations, and destination
+  order from USER TRIP REQUIREMENTS.
+- If no saved transportation bookings are provided, generate
+  the itinerary normally using the user's trip requirements.
 
 
 TRAVEL PLANNING RULES:
@@ -335,10 +520,6 @@ TRAVEL PLANNING RULES:
 - Do not assume a long-distance road journey can be completed within a few hours.
 - Account for rest stops and reasonable breaks on long journeys.
 - Do not overcrowd the itinerary with too many activities.
-- Do not assume that a return journey is booked.
-- Include a return journey only when it is explicitly provided
-  in the user's saved transportation bookings or requirements.
-- Never invent a return departure station, date, or time.
 - If the start date is not provided, do not invent a specific calendar date.
 - If the budget is not provided, do not assume a specific budget.
 
@@ -369,17 +550,11 @@ Use this JSON structure:
 Optional stop properties may be omitted when unavailable.
 `;
 
-    // Generate the itinerary using Gemini.
-    const response = await this._ai.models.generateContent({
-      model: this._model,
-      contents: prompt,
-      config: {
-        temperature: 0.4,
-        responseMimeType: "application/json",
-      },
+    // Generate the itinerary using Gemini, with Groq as a temporary-error fallback.
+    const responseText = await this.generateWithFallback(prompt, {
+      temperature: 0.4,
+      responseMimeType: "application/json",
     });
-
-    const responseText = response.text?.trim();
 
     if (!responseText) {
       throw new Error("Gemini returned an empty itinerary response.");
@@ -720,28 +895,22 @@ The activityType and location fields may be omitted when unknown.
 The startTime and durationMinutes fields are required.
 `;
 
-    const response = await this._ai.models.generateContent({
-      model: this._model,
-      contents: prompt,
-      config: {
-        temperature: 0.2,
-        responseMimeType: "application/json",
-        responseSchema: {
-          type: "OBJECT",
-          properties: {
-            name: { type: "STRING" },
-            description: { type: "STRING" },
-            activityType: { type: "STRING" },
-            location: { type: "STRING" },
-            startTime: { type: "STRING" },
-            durationMinutes: { type: "INTEGER" },
-          },
-          required: ["name", "description", "startTime", "durationMinutes"],
+    const responseText = await this.generateWithFallback(prompt, {
+      temperature: 0.2,
+      responseMimeType: "application/json",
+      responseSchema: {
+        type: "OBJECT",
+        properties: {
+          name: { type: "STRING" },
+          description: { type: "STRING" },
+          activityType: { type: "STRING" },
+          location: { type: "STRING" },
+          startTime: { type: "STRING" },
+          durationMinutes: { type: "INTEGER" },
         },
+        required: ["name", "description", "startTime", "durationMinutes"],
       },
     });
-
-    const responseText = response.text?.trim();
 
     if (!responseText) {
       throw new Error(`Gemini returned an empty description for "${placeName}".`);
@@ -989,15 +1158,24 @@ The startTime and durationMinutes fields are required.
   }
 
   public async rescheduleDay(input: RescheduleDayInput): Promise<IItineraryDay> {
-    const {
+    let {
       day,
+      // eslint-disable-next-line prefer-const
       travelMode,
+      // eslint-disable-next-line prefer-const
       tripType,
+      // eslint-disable-next-line prefer-const
       preferences,
       travelLegs,
       operatingHours,
+      // eslint-disable-next-line prefer-const
       publicTransportJourneys = [],
     } = input;
+
+    const temporaryExcludedPlaces = new Set<string>();
+    const refreshAnalysis = input.refreshAnalysis;
+    const excludedPlaces = input.excludedPlaces ?? [];
+    const mustVisitPlaces = input.mustVisitPlaces ?? [];
 
     console.log(
       `Saved public transport journeys for Day ${day.dayNumber}:`,
@@ -1022,7 +1200,6 @@ The startTime and durationMinutes fields are required.
     }
 
     const MAX_ATTEMPTS = 2;
-    const API_MAX_ATTEMPTS = 3;
 
     // Convert HH:MM AM/PM or HH:MM into minutes after midnight.
     const toMinutes = (time: string): number | null => {
@@ -1053,22 +1230,38 @@ The startTime and durationMinutes fields are required.
       return null;
     };
 
-    // Extract the time from a saved ISO datetime.
+    // Convert a saved journey datetime into minutes relative to the current itinerary day.
     const getJourneyTimeInMinutes = (dateTime?: string): number | null => {
-      if (!dateTime) return null;
-
-      const match = dateTime.match(/T(\d{2}):(\d{2})/);
-
-      if (!match) return null;
-
-      const hours = Number(match[1]);
-      const minutes = Number(match[2]);
-
-      if (hours > 23 || minutes > 59) {
+      if (!dateTime || !input.travelDate) {
         return null;
       }
 
-      return hours * 60 + minutes;
+      const match = dateTime.match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/);
+
+      if (!match) {
+        return null;
+      }
+
+      const [, year, month, day, hours, minutes] = match;
+
+      const journeyDate = Date.UTC(Number(year), Number(month) - 1, Number(day));
+
+      const currentDate = new Date(`${input.travelDate}T00:00:00Z`).getTime();
+
+      if (Number.isNaN(currentDate)) {
+        return null;
+      }
+
+      const hoursNumber = Number(hours);
+      const minutesNumber = Number(minutes);
+
+      if (hoursNumber > 23 || minutesNumber > 59) {
+        return null;
+      }
+
+      const dayDifference = (journeyDate - currentDate) / (24 * 60 * 60 * 1000);
+
+      return dayDifference * 24 * 60 + hoursNumber * 60 + minutesNumber;
     };
 
     // Convert minutes after midnight into HH:MM AM/PM.
@@ -1083,6 +1276,130 @@ The startTime and durationMinutes fields are required.
 
       return `${String(displayHours).padStart(2, "0")}:${String(minutes).padStart(2, "0")} ${period}`;
     };
+
+    // Replace attractions that are confirmed CLOSED before asking Gemini to schedule.
+    // The replacement is temporary and does not modify the user's saved requirements.
+    const initiallyClosedStops = day.stops.filter((stop) =>
+      operatingHours.some(
+        (hours) =>
+          hours.stopName.trim().toLowerCase() === stop.name.trim().toLowerCase() &&
+          hours.operatingHoursStatus === "CLOSED",
+      ),
+    );
+
+    for (const closedStop of initiallyClosedStops) {
+      const isMustVisit = mustVisitPlaces.some((place) => placeMatches(closedStop, place));
+
+      if (isMustVisit) {
+        throw new Error(
+          `The must-visit place "${closedStop.name}" is confirmed CLOSED on ${input.travelDate ?? "the planned travel date"}. TripNest cannot silently replace a must-visit place. Please choose another date or update your must-visit request.`,
+        );
+      }
+
+      if (!refreshAnalysis) {
+        throw new Error(
+          `Cannot replace closed attraction "${closedStop.name}" because refreshed travel-time and operating-hours analysis was not provided.`,
+        );
+      }
+
+      const destination = input.destination?.trim() || day.destination?.trim();
+
+      if (!destination) {
+        throw new Error(`Cannot find a destination for replacing "${closedStop.name}".`);
+      }
+
+      temporaryExcludedPlaces.add(closedStop.name.trim().toLowerCase());
+      let replacementFound = false;
+
+      const recommendations =
+        await this.generateAttractionRecommendationsForDestination(destination);
+
+      const existingNames = new Set(day.stops.map((stop) => stop.name.trim().toLowerCase()));
+
+      for (const recommendation of recommendations.recommendations) {
+        const candidateName = recommendation.name.trim();
+        const normalizedCandidate = candidateName.toLowerCase();
+
+        if (
+          !candidateName ||
+          normalizedCandidate === closedStop.name.trim().toLowerCase() ||
+          existingNames.has(normalizedCandidate) ||
+          temporaryExcludedPlaces.has(normalizedCandidate) ||
+          excludedPlaces.some((place) => containsNormalizedPhrase(candidateName, place))
+        ) {
+          continue;
+        }
+
+        const replacementStop = await this.generateStopDetails(
+          candidateName,
+          destination,
+          day.dayNumber,
+          travelMode,
+          tripType,
+          preferences,
+          day.stops
+            .filter((stop) => stop.name !== closedStop.name)
+            .map((stop) => ({
+              name: stop.name,
+              ...(stop.startTime ? { startTime: stop.startTime } : {}),
+              ...(stop.durationMinutes !== undefined
+                ? { durationMinutes: stop.durationMinutes }
+                : {}),
+            })),
+          undefined,
+          {
+            status: "UNKNOWN",
+            unavailableReason:
+              "The replacement attraction's operating hours must be checked separately.",
+          },
+        );
+
+        const closedStopIndex = day.stops.findIndex(
+          (stop) => stop.name.trim().toLowerCase() === closedStop.name.trim().toLowerCase(),
+        );
+
+        if (closedStopIndex === -1) {
+          throw new Error(
+            `Could not locate closed attraction "${closedStop.name}" in Day ${day.dayNumber}.`,
+          );
+        }
+
+        const candidateStops = [...day.stops];
+        candidateStops.splice(closedStopIndex, 1, replacementStop);
+
+        const candidateDay: IItineraryDay = {
+          ...day,
+          stops: candidateStops,
+        };
+
+        const refreshed = await refreshAnalysis(candidateDay);
+        const replacementHours = refreshed.operatingHours.find(
+          (hours) => hours.stopName.trim().toLowerCase() === candidateName.toLowerCase(),
+        );
+
+        if (replacementHours?.operatingHoursStatus === "CLOSED") {
+          temporaryExcludedPlaces.add(normalizedCandidate);
+          console.warn(
+            `Replacement candidate "${candidateName}" is also CLOSED. Trying another attraction.`,
+          );
+          continue;
+        }
+
+        day = candidateDay;
+        travelLegs = refreshed.travelLegs;
+        operatingHours = refreshed.operatingHours;
+        replacementFound = true;
+
+        console.log(`Replaced closed attraction "${closedStop.name}" with "${candidateName}".`);
+        break;
+      }
+
+      if (!replacementFound) {
+        throw new Error(
+          `Unable to find an available replacement for closed attraction "${closedStop.name}" in ${destination}. Please choose another date or destination.`,
+        );
+      }
+    }
 
     // Identify transportation stops so they are not treated as sightseeing.
     const isJourneyStop = (stop: (typeof day.stops)[number]): boolean => {
@@ -1137,6 +1454,9 @@ ${
     : "NO_SAVED_JOURNEY"
 }
 
+JOURNEY TYPES FOR THIS DAY:
+${publicTransportJourneys.map((journey) => journey.journeyType).join(", ") || "NO_SAVED_JOURNEY"}
+
 TRIP TYPE:
 ${tripType}
 
@@ -1145,6 +1465,11 @@ ${JSON.stringify(preferences)}
 
 ATTRACTIONS:
 ${JSON.stringify(day.stops, null, 2)}
+
+TEMPORARILY EXCLUDED PLACES FOR THIS GENERATION:
+${JSON.stringify([...temporaryExcludedPlaces])}
+
+Do not add, recommend, or schedule any temporarily excluded place.
 
 ESTIMATED TRAVEL TIMES BETWEEN CONSECUTIVE ATTRACTIONS:
 ${JSON.stringify(travelLegs, null, 2)}
@@ -1246,62 +1571,28 @@ REQUIRED JSON STRUCTURE:
 Return exactly ${day.stops.length} stops.
 `;
 
-      // Call Gemini with retries for temporary API availability errors.
-      let response: Awaited<ReturnType<GoogleGenAI["models"]["generateContent"]>> | undefined;
-
-      for (let apiAttempt = 1; apiAttempt <= API_MAX_ATTEMPTS; apiAttempt++) {
-        try {
-          console.log(`Gemini scheduling API attempt ${apiAttempt}/${API_MAX_ATTEMPTS}`);
-
-          response = await this._ai.models.generateContent({
-            model: this._model,
-            contents: prompt,
-            config: {
-              temperature: 0.2,
-              responseMimeType: "application/json",
-              responseSchema: {
+      // Generate the schedule using Gemini, with Groq as a fallback.
+      const responseText = await this.generateWithFallback(prompt, {
+        temperature: 0.2,
+        responseMimeType: "application/json",
+        responseSchema: {
+          type: "OBJECT",
+          properties: {
+            stops: {
+              type: "ARRAY",
+              items: {
                 type: "OBJECT",
                 properties: {
-                  stops: {
-                    type: "ARRAY",
-                    items: {
-                      type: "OBJECT",
-                      properties: {
-                        name: { type: "STRING" },
-                        startTime: { type: "STRING" },
-                      },
-                      required: ["name", "startTime"],
-                    },
-                  },
+                  name: { type: "STRING" },
+                  startTime: { type: "STRING" },
                 },
-                required: ["stops"],
+                required: ["name", "startTime"],
               },
             },
-          });
-
-          break;
-        } catch (error) {
-          const status = (error as { status?: number }).status;
-
-          if (status !== 503 || apiAttempt === API_MAX_ATTEMPTS) {
-            throw error;
-          }
-
-          const delay = apiAttempt * 2000;
-
-          console.log(
-            `Gemini temporarily unavailable (503). Retrying in ${delay / 1000} seconds...`,
-          );
-
-          await new Promise((resolve) => setTimeout(resolve, delay));
-        }
-      }
-
-      if (!response) {
-        throw new Error("Gemini failed to generate the day schedule.");
-      }
-
-      const responseText = response.text?.trim();
+          },
+          required: ["stops"],
+        },
+      });
 
       if (!responseText) {
         throw new Error("Gemini returned an empty day schedule.");
@@ -1786,17 +2077,11 @@ REQUIRED JSON STRUCTURE:
 }
 `;
 
-    // 4. Ask Gemini to generate recommendations.
-    const response = await this._ai.models.generateContent({
-      model: this._model,
-      contents: prompt,
-      config: {
-        temperature: 0.4,
-        responseMimeType: "application/json",
-      },
+    // 4. Ask Gemini to generate recommendations, with Groq as a fallback.
+    const responseText = await this.generateWithFallback(prompt, {
+      temperature: 0.4,
+      responseMimeType: "application/json",
     });
-
-    const responseText = response.text?.trim();
 
     if (!responseText) {
       throw new Error("Gemini returned an empty attraction recommendation response.");
@@ -1894,16 +2179,10 @@ REQUIRED JSON STRUCTURE:
 }
 `;
 
-    const response = await this._ai.models.generateContent({
-      model: this._model,
-      contents: prompt,
-      config: {
-        temperature: 0.4,
-        responseMimeType: "application/json",
-      },
+    const responseText = await this.generateWithFallback(prompt, {
+      temperature: 0.4,
+      responseMimeType: "application/json",
     });
-
-    const responseText = response.text?.trim();
 
     if (!responseText) {
       throw new Error("Gemini returned an empty destination attraction recommendation response.");

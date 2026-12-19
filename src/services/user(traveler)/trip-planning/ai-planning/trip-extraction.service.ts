@@ -1,4 +1,5 @@
 import { ChatGroq } from "@langchain/groq";
+import { GoogleGenAI } from "@google/genai";
 import { injectable } from "inversify";
 
 import { env } from "@/config/env";
@@ -10,14 +11,30 @@ import type { ChatMessage } from "@/interfaces/trip-planning/ai-planning.interfa
 
 @injectable()
 export class TripExtractionService {
-  private readonly model: ChatGroq;
+  private readonly primaryGroqModel: ChatGroq;
+  private readonly secondaryGroqModel: ChatGroq;
+  private readonly gemini: GoogleGenAI;
 
   constructor() {
-    this.model = new ChatGroq({
-      apiKey: env.GROQ_API_KEY3,
+    // First Groq account/key.
+    this.primaryGroqModel = new ChatGroq({
+      apiKey: env.GROQ_API_KEY4,
       model: env.GROQ_MODEL,
       temperature: 0,
-      maxRetries: 3,
+      maxRetries: 1,
+    });
+
+    // Second Groq account/key, used if the first Groq request fails.
+    this.secondaryGroqModel = new ChatGroq({
+      apiKey: env.GROQ_API_KEY5,
+      model: env.GROQ_MODEL,
+      temperature: 0,
+      maxRetries: 1,
+    });
+
+    // Gemini is the final fallback if both Groq requests fail.
+    this.gemini = new GoogleGenAI({
+      apiKey: env.GOOGLE_API_KEY6,
     });
   }
 
@@ -28,10 +45,7 @@ export class TripExtractionService {
   ): Promise<TripExtractionResult> {
     const conversationContext = this.buildConversationContext(conversationHistory);
 
-    const response = await this.model.invoke([
-      [
-        "system",
-        `You are a travel requirement extraction AI.
+    const systemPrompt = `You are a travel requirement extraction AI.
 
 Your task is to extract travel planning information from the
 LATEST USER MESSAGE while using previous conversation only when
@@ -989,12 +1003,94 @@ Use exactly this structure:
   "knowledgeDestination": string | null
 }
 
-Return no markdown, explanations, comments, or code fences.`,
-      ],
-      ["human", userMessage],
-    ]);
+Return no markdown, explanations, comments, or code fences.`;
 
-    return this.parseResponse(response.text);
+    const responseText = await this.generateWithFallback(systemPrompt, userMessage);
+
+    return this.parseResponse(responseText);
+  }
+
+  /**
+   * Try the two Groq keys in order. If both fail, use Gemini.
+   * The same extraction prompt is sent to every provider.
+   */
+  private async generateWithFallback(systemPrompt: string, userMessage: string): Promise<string> {
+    const groqMessages: ["system" | "human", string][] = [
+      ["system", systemPrompt],
+      ["human", userMessage],
+    ];
+
+    try {
+      console.info("[Trip Extraction] Trying primary Groq API (GROQ_API_KEY2).");
+      const response = await this.primaryGroqModel.invoke(groqMessages);
+      console.info("[Trip Extraction] Primary Groq API succeeded.");
+      return this.getTextFromGroqResponse(response.content);
+    } catch (primaryError) {
+      console.error("[Trip Extraction] Primary Groq API failed:", primaryError);
+    }
+
+    try {
+      console.info("[Trip Extraction] Trying secondary Groq API (GROQ_API_KEY3).");
+      const response = await this.secondaryGroqModel.invoke(groqMessages);
+      console.info("[Trip Extraction] Secondary Groq API succeeded.");
+      return this.getTextFromGroqResponse(response.content);
+    } catch (secondaryError) {
+      console.error("[Trip Extraction] Secondary Groq API failed:", secondaryError);
+    }
+
+    try {
+      console.warn("[Trip Extraction] Both Groq APIs failed. Falling back to Gemini.");
+
+      const response = await this.gemini.models.generateContent({
+        model: env.GEMINI_MODEL,
+        contents: `${systemPrompt}\n\nLATEST USER MESSAGE:\n${userMessage}`,
+        config: {
+          responseMimeType: "application/json",
+          temperature: 0,
+        },
+      });
+
+      const responseText = response.text?.trim();
+
+      if (!responseText) {
+        throw new Error("Gemini returned an empty trip extraction response.");
+      }
+
+      console.info("[Trip Extraction] Gemini fallback succeeded.");
+      return responseText;
+    } catch (geminiError) {
+      console.error("[Trip Extraction] Gemini fallback also failed:", geminiError);
+      throw new Error(
+        "Trip requirement extraction failed: both Groq APIs and Gemini are unavailable.",
+        { cause: geminiError },
+      );
+    }
+  }
+
+  /**
+   * Convert Groq's response content into plain text.
+   */
+  private getTextFromGroqResponse(content: unknown): string {
+    if (typeof content === "string") {
+      return content;
+    }
+
+    if (Array.isArray(content)) {
+      const text = content
+        .map((block) => {
+          if (typeof block === "string") return block;
+          if (block && typeof block === "object" && "text" in block) {
+            return String(block.text ?? "");
+          }
+          return "";
+        })
+        .join("")
+        .trim();
+
+      if (text) return text;
+    }
+
+    throw new Error("Groq returned an empty or unsupported response format.");
   }
 
   /**
