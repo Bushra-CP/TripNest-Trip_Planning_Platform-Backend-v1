@@ -33,6 +33,8 @@ export const env = {
   GROQ_API_KEY: process.env.GROQ_API_KEY!,
   GROQ_API_KEY2: process.env.GROQ_API_KEY2!,
   GROQ_API_KEY3: process.env.GROQ_API_KEY3!,
+  GROQ_API_KEY4: process.env.GROQ_API_KEY4!,
+  GROQ_API_KEY5: process.env.GROQ_API_KEY5!,
   GROQ_MODEL: process.env.GROQ_MODEL!,
   MISTRAL_API_KEY: process.env.MISTRAL_API_KEY!,
   MISTRAL_MODEL: process.env.MISTRAL_MODEL!,

@@ -5,7 +5,7 @@ import { ILogger } from "@/shared/logger/ILogger";
 // Extract trip requirements from the user's message.
 export const createExtractRequirementsNode = (
   tripExtractionService: TripExtractionService,
-  logger: ILogger,
+  _logger: ILogger,
 ) => {
   return async (state: TripGraphState): Promise<Partial<TripGraphState>> => {
     // Exclude transportation-related messages from requirement extraction.
@@ -13,14 +13,14 @@ export const createExtractRequirementsNode = (
       (message) => message.type !== "TRANSPORTATION",
     );
 
-    logger.info(
-      "FILTERED REQUIREMENT HISTORY:",
-      requirementHistory.map((message) => ({
-        role: message.role,
-        content: message.content,
-        type: message.type,
-      })),
-    );
+    // logger.info(
+    //   "FILTERED REQUIREMENT HISTORY:",
+    //   requirementHistory.map((message) => ({
+    //     role: message.role,
+    //     content: message.content,
+    //     type: message.type,
+    //   })),
+    // );
 
     const extractionResult = await tripExtractionService.extractTripRequirements(
       state.userMessage,
