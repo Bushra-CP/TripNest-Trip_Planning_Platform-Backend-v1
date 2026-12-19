@@ -559,20 +559,52 @@ export const createDetectItineraryIntentNode = (itineraryIntentService: Itinerar
     // ============================================================
 
     if (
-      state.hasExistingItinerary &&
       !state.pendingTripRequirements &&
       hasTripRequirementsChanged(state.previousTripRequirements, state.tripRequirements)
     ) {
       console.log("TRIP REQUIREMENT CHANGE DETECTED");
 
+      // CASE A: No existing itinerary
+      if (!state.hasExistingItinerary) {
+        console.log("NO EXISTING ITINERARY - UPDATING REQUIREMENTS");
+
+        return {
+          response:
+            "I've updated your trip requirements. Is there anything else you'd like to change about your trip?",
+
+          itineraryRequested: false,
+          itineraryAction: null,
+          confirmationStatus: null,
+
+          generationReason: null,
+          pendingDurationChange: null,
+          pendingTripRequirements: null,
+
+          pendingItineraryChange: null,
+          modificationFeasibility: null,
+
+          proposedItineraryDays: [],
+          affectedDayNumbers: [],
+
+          modificationClarificationRequested: false,
+
+          recommendationRequested: false,
+          recommendationDayNumber: null,
+          recommendedAttractions: [],
+        };
+      }
+
+      // CASE B: An itinerary already exists
+      console.log("EXISTING ITINERARY - REQUESTING REPLACEMENT CONFIRMATION");
+
       return {
         response:
-          "Your trip requirements have changed. Generating a new itinerary will replace your existing itinerary. Would you like me to proceed?",
+          "I understand that you want to change your trip requirements. These changes will require generating a new itinerary and replacing your existing one. Would you like me to proceed?",
 
-        // Keep the original requirements until confirmation.
+        // Keep original requirements until confirmation.
         tripRequirements: state.previousTripRequirements,
 
-        // Store the updated requirements separately.
+        // Store updated requirements separately.
         pendingTripRequirements: state.tripRequirements,
 
         itineraryRequested: true,
@@ -780,14 +812,47 @@ export const createDetectItineraryIntentNode = (itineraryIntentService: Itinerar
         }
 
         // ----------------------------------------------------------
-        // 4B-3. CONSTRUCT THE CONFIRMATION MESSAGE
+        // 4B-3. HANDLE DURATION CHANGE BASED ON ITINERARY EXISTENCE
         // ----------------------------------------------------------
+
+        // CASE A: No existing itinerary
+        if (!state.hasExistingItinerary) {
+          console.log("NO EXISTING ITINERARY - UPDATING TRIP DURATION");
+
+          return {
+            response: `Sure! I've updated your trip duration from ${currentDays} days to ${newDays} days. Is there anything else you'd like to change about your trip?`,
+
+            // Update requirements directly.
+            tripRequirements: {
+              ...state.tripRequirements,
+              totalDays: newDays,
+            },
+
+            itineraryRequested: false,
+            itineraryAction: null,
+            confirmationStatus: null,
+
+            generationReason: null,
+            pendingDurationChange: null,
+
+            pendingItineraryChange: null,
+            modificationFeasibility: null,
+
+            proposedItineraryDays: [],
+            affectedDayNumbers: [],
+
+            modificationClarificationRequested: false,
+
+            recommendationRequested: false,
+            recommendationDayNumber: null,
+            recommendedAttractions: [],
+          };
+        }
+
+        // CASE B: An itinerary already exists
+        console.log("EXISTING ITINERARY - REQUESTING REPLACEMENT CONFIRMATION");
 
         const durationChangeMessage = `Your current trip is planned for ${currentDays} days. Changing it to ${newDays} days will generate a new itinerary and replace your existing plan. Are you sure you'd like to proceed?`;
-
-        // ----------------------------------------------------------
-        // 4B-4. WAIT FOR USER CONFIRMATION
-        // ----------------------------------------------------------
 
         return {
           response: durationChangeMessage,
@@ -798,14 +863,11 @@ export const createDetectItineraryIntentNode = (itineraryIntentService: Itinerar
 
           generationReason: "DURATION_CHANGE",
 
-          // Keep the original duration until the new itinerary is
-          // generated successfully.
           tripRequirements: {
             ...state.tripRequirements,
             totalDays: currentDays,
           },
 
-          // Store the requested duration separately.
           pendingDurationChange: {
             newTotalDays: newDays,
           },
@@ -829,6 +891,35 @@ export const createDetectItineraryIntentNode = (itineraryIntentService: Itinerar
       // ------------------------------------------------------------
 
       if (result.generationReason === "REGENERATE") {
+        // No existing itinerary to regenerate.
+        if (!state.hasExistingItinerary) {
+          console.log("NO EXISTING ITINERARY - REGENERATION NOT POSSIBLE");
+
+          return {
+            response: "You don't have an itinerary generated yet. Would you like me to create one?",
+
+            itineraryRequested: false,
+            itineraryAction: null,
+            confirmationStatus: null,
+
+            generationReason: null,
+
+            pendingDurationChange: null,
+            pendingItineraryChange: null,
+            modificationFeasibility: null,
+
+            proposedItineraryDays: [],
+            affectedDayNumbers: [],
+
+            modificationClarificationRequested: false,
+
+            recommendationRequested: false,
+            recommendationDayNumber: null,
+            recommendedAttractions: [],
+          };
+        }
+
+        // Existing itinerary: continue with the original confirmation.
         return {
           response:
             "Are you sure you want to regenerate your itinerary? I'll create a completely new itinerary based on your current trip requirements.",
@@ -859,6 +950,36 @@ export const createDetectItineraryIntentNode = (itineraryIntentService: Itinerar
       // NORMAL ITINERARY CREATION
       // ------------------------------------------------------------
 
+      // Check whether an itinerary already exists.
+      if (state.hasExistingItinerary) {
+        console.log("ITINERARY ALREADY EXISTS - BLOCKING DUPLICATE CREATION");
+
+        return {
+          response:
+            "You already have an itinerary generated for this trip. You can check your existing itinerary. If you'd like a different plan, you can ask me to regenerate it.",
+
+          itineraryRequested: false,
+          itineraryAction: null,
+          confirmationStatus: null,
+
+          generationReason: null,
+
+          pendingDurationChange: null,
+          pendingItineraryChange: null,
+          modificationFeasibility: null,
+
+          proposedItineraryDays: [],
+          affectedDayNumbers: [],
+
+          modificationClarificationRequested: false,
+
+          recommendationRequested: false,
+          recommendationDayNumber: null,
+          recommendedAttractions: [],
+        };
+      }
+
+      // No existing itinerary: proceed with normal generation.
       return {
         itineraryRequested: true,
         itineraryAction: "CREATE",

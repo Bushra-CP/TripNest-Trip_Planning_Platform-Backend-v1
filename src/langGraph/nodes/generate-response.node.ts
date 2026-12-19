@@ -828,6 +828,10 @@ Never expose internal system processes.
       ],
     ]);
 
+    // Preserve responses already provided by previous nodes.
+    // Generate an LLM response only when no predefined response exists.
+    const responseText = state.response.trim() || response.text;
+
     /*
      * Add the current conversation to the graph state.
      */
@@ -836,7 +840,7 @@ Never expose internal system processes.
     const assistantMessage: ChatMessage = {
       id: crypto.randomUUID(),
       role: "assistant",
-      content: confirmationMessage ? `${confirmationMessage}\n\n${response.text}` : response.text,
+      content: confirmationMessage ? `${confirmationMessage}\n\n${responseText}` : responseText,
       type: confirmationMessage ? "TRANSPORTATION" : "NORMAL",
     };
 
@@ -873,7 +877,7 @@ Never expose internal system processes.
 
           updatedConversationHistory[transportMessageIndex] = {
             ...messageWithoutTransportContext,
-            content: response.text,
+            content: responseText,
             type: "TRANSPORTATION",
           };
         }
@@ -908,7 +912,7 @@ Never expose internal system processes.
       uniqueItineraryMissingInformation.length === 0;
 
     return {
-      response: response.text,
+      response: responseText,
       conversationHistory: updatedConversationHistory,
       ragSources: state.ragSources,
       confirmationStatus: isAwaitingItineraryConfirmation ? "PENDING" : state.confirmationStatus,
