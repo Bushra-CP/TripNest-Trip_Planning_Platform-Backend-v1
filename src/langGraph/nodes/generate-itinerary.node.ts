@@ -273,14 +273,47 @@ export const createGenerateItineraryNode = (
         .filter((date): date is Date => date !== null)
         .sort((a, b) => a.getTime() - b.getTime());
 
-      const effectiveStartDate =
-        getCalendarDate(state.tripRequirements.startDate) ?? journeyStartDates[0] ?? null;
-
       // Find all return journeys.
 
       const returnJourneys = selectedTransportJourneys.filter(
         (journey) => journey.journeyType === "RETURN",
       );
+
+      // Find the latest return journey date.
+
+      const returnJourneyDates = returnJourneys
+        .map(
+          (journey) =>
+            getCalendarDate(journey.arrival) ??
+            getCalendarDate(journey.departure) ??
+            getCalendarDate(journey.travelDate),
+        )
+        .filter((date): date is Date => date !== null)
+        .sort((a, b) => b.getTime() - a.getTime());
+
+      const bookedReturnDate = returnJourneyDates[0] ?? null;
+
+      // Use the explicitly provided start date whenever available.
+
+      let effectiveStartDate =
+        getCalendarDate(state.tripRequirements.startDate) ?? journeyStartDates[0] ?? null;
+
+      // If only the return journey is booked and no start date is provided,
+      // calculate the start date backwards using the requested duration.
+
+      if (
+        !state.tripRequirements.startDate &&
+        bookedReturnDate &&
+        typeof requestedTotalDays === "number" &&
+        Number.isFinite(requestedTotalDays) &&
+        requestedTotalDays > 0 &&
+        selectedTransportJourneys.length > 0 &&
+        selectedTransportJourneys.every((journey) => journey.journeyType === "RETURN")
+      ) {
+        effectiveStartDate = new Date(bookedReturnDate);
+
+        effectiveStartDate.setUTCDate(effectiveStartDate.getUTCDate() - (requestedTotalDays - 1));
+      }
 
       // Use the latest return arrival date.
 
@@ -549,11 +582,7 @@ export const createGenerateItineraryNode = (
       // STEP 6: DETERMINE ITINERARY START DATE
       // --------------------------------------------------
 
-      const itineraryStartDate =
-        parseTravelDate(trip.startDate) ??
-        parseJourneyDate(trip.startDate) ??
-        journeyStartDates[0] ??
-        null;
+      const itineraryStartDate = effectiveStartDate;
 
       // Convert a date into an itinerary day number.
 
