@@ -10,15 +10,19 @@ const hasTripRequirementsChanged = (
 
   const normalizeArray = (values: string[]) => values.map((value) => normalize(value)).sort();
 
-  const previousDestinations = previous.destinations.map((destination) => ({
-    name: normalize(destination.name),
-    days: destination.days,
-  }));
+  const normalizeDestinations = (requirements: TripRequirements) =>
+    requirements.destinations.map((destination) => ({
+      name: normalize(destination.name),
 
-  const currentDestinations = current.destinations.map((destination) => ({
-    name: normalize(destination.name),
-    days: destination.days,
-  }));
+      days:
+        requirements.destinations.length === 1 && destination.days == null
+          ? requirements.totalDays
+          : destination.days,
+    }));
+
+  const previousDestinations = normalizeDestinations(previous);
+
+  const currentDestinations = normalizeDestinations(current);
 
   const previousRequirements = {
     source: normalize(previous.source),
