@@ -11,6 +11,7 @@ import { registerTripPlanning } from "./container/trip-planning.container";
 import { registerSocket } from "./container/socket.container";
 import { registerAIPlanning } from "./container/ai-planning.container";
 import { registerTripTales } from "./container/trip-tales.container";
+import { registerAdminDashboardAnalytics } from "./container/admin.dashboard.analytics.container";
 
 const container = new Container();
 
@@ -37,5 +38,7 @@ registerSocket(container);
 registerAIPlanning(container);
 
 registerTripTales(container);
+
+registerAdminDashboardAnalytics(container);
 
 export { container };

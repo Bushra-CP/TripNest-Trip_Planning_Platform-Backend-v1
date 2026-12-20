@@ -2,6 +2,7 @@ import {
   AdminPostReportDto,
   AdminPostReportsQueryDto,
   AdminPostReportsStatsDto,
+  ExportAdminPostReportsQueryDto,
   PaginatedAdminPostReportsResponseDto,
 } from "@/dtos/admin/trip-tales/admin-post-reports.dto";
 
@@ -19,4 +20,8 @@ export interface IAdminPostReportsService {
 
   // Update report status.
   updateReportStatus(reportId: string, status: PostReportStatus): Promise<AdminPostReportDto>;
+
+  exportReportsCSV(filters: ExportAdminPostReportsQueryDto): Promise<string>;
+
+  exportReportsPDF(filters: ExportAdminPostReportsQueryDto): Promise<Buffer>;
 }

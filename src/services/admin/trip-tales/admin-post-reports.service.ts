@@ -6,12 +6,19 @@ import {
   AdminPostReportDto,
   AdminPostReportsQueryDto,
   AdminPostReportsStatsDto,
+  ExportAdminPostReportsQueryDto,
   PaginatedAdminPostReportsResponseDto,
 } from "@/dtos/admin/trip-tales/admin-post-reports.dto";
 import { PostReportStatus } from "@/interfaces/IModel/trip-tales/post-report.model.interface";
 import { AppError } from "@/shared/errors/app.error";
 import { STATUS_CODES } from "@/enums/status.codes.enum";
 import { IAdminPostReportsService } from "@/interfaces/IServices/admin/trip-tales/admin-post-reports.service.interface";
+import {
+  ExportColumn,
+  ExportRow,
+  generateCSV,
+  generatePDF,
+} from "@/shared/utils/export-file.utils";
 
 @injectable()
 export class AdminPostReportsService implements IAdminPostReportsService {
@@ -160,5 +167,49 @@ export class AdminPostReportsService implements IAdminPostReportsService {
 
     // Return updated report details.
     return this.getReportById(reportId);
+  }
+
+  private readonly exportColumns: ExportColumn[] = [
+    { header: "Report ID", key: "id" },
+    { header: "Reporter", key: "reporter" },
+    { header: "Post Title", key: "postTitle" },
+    { header: "Post Author", key: "postAuthor" },
+    { header: "Destination", key: "destination" },
+    { header: "Reason", key: "reason" },
+    { header: "Description", key: "description" },
+    { header: "Report Status", key: "status" },
+    { header: "Post Status", key: "postStatus" },
+    { header: "Created At", key: "createdAt" },
+    { header: "Reviewed At", key: "reviewedAt" },
+  ];
+
+  private async getExportRows(filters: ExportAdminPostReportsQueryDto): Promise<ExportRow[]> {
+    const reports = await this._adminPostReportsRepository.findReportsForExport(filters);
+
+    return reports.map((report) => ({
+      id: report._id,
+      reporter: report.reporter?.fullName ?? "N/A",
+      postTitle: report.post?.title ?? "N/A",
+      postAuthor: report.post?.author?.fullName ?? "N/A",
+      destination: report.post?.destination ?? "N/A",
+      reason: report.reason,
+      description: report.description ?? "N/A",
+      status: report.status,
+      postStatus: report.post?.status ?? "N/A",
+      createdAt: report.createdAt,
+      reviewedAt: report.reviewedAt ?? "N/A",
+    }));
+  }
+
+  async exportReportsCSV(filters: ExportAdminPostReportsQueryDto): Promise<string> {
+    const rows = await this.getExportRows(filters);
+
+    return generateCSV(this.exportColumns, rows);
+  }
+
+  async exportReportsPDF(filters: ExportAdminPostReportsQueryDto): Promise<Buffer> {
+    const rows = await this.getExportRows(filters);
+
+    return generatePDF("Post Reports Management Report", this.exportColumns, rows);
   }
 }

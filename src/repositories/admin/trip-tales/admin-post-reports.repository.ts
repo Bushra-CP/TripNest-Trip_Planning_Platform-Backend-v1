@@ -17,6 +17,7 @@ import {
   AdminPostReportDto,
   AdminPostReportsQueryDto,
   AdminPostReportsStatsDto,
+  ExportAdminPostReportsQueryDto,
 } from "@/dtos/admin/trip-tales/admin-post-reports.dto";
 
 @injectable()
@@ -341,5 +342,65 @@ export class AdminPostReportsRepository
       resolved,
       rejected,
     };
+  }
+
+  async findReportsForExport(
+    filters: ExportAdminPostReportsQueryDto,
+  ): Promise<AdminPostReportDto[]> {
+    const { sort = "newest" } = filters;
+
+    const pipeline: PipelineStage[] = [
+      ...this.buildReportsPipeline({
+        search: filters.search ?? "",
+        ...(filters.status !== undefined && {
+          status: filters.status,
+        }),
+        ...(filters.reason !== undefined && {
+          reason: filters.reason,
+        }),
+      }),
+
+      {
+        $sort: {
+          createdAt: sort === "oldest" ? 1 : -1,
+          _id: sort === "oldest" ? 1 : -1,
+        },
+      },
+
+      {
+        $project: {
+          _id: { $toString: "$_id" },
+          reason: 1,
+          description: 1,
+          status: 1,
+          reviewedAt: 1,
+          createdAt: 1,
+          updatedAt: 1,
+
+          reporter: {
+            _id: { $toString: "$reporter._id" },
+            fullName: "$reporterProfile.fullName",
+            profileImageUrl: "$reporterProfile.profileImageUrl",
+          },
+
+          post: {
+            _id: { $toString: "$post._id" },
+            title: "$post.title",
+            destination: "$post.destination",
+            content: "$post.content",
+            media: "$post.media",
+            status: "$post.status",
+
+            author: {
+              _id: { $toString: "$postAuthor._id" },
+              fullName: "$postAuthorProfile.fullName",
+              profileImageUrl: "$postAuthorProfile.profileImageUrl",
+            },
+          },
+        },
+      },
+    ];
+
+    return PostReportModel.aggregate<AdminPostReportDto>(pipeline).exec();
   }
 }

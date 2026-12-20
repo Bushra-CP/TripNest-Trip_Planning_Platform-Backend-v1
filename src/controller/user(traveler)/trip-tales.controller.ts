@@ -411,4 +411,22 @@ export class TripTalesController {
       next(error);
     }
   };
+
+  /**
+   * GET TRIP TALES SIDEBAR DATA
+   */
+  async getSidebarData(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const data = await this._postService.getSidebarData();
+
+      ResponseHandler.success(
+        res,
+        STATUS_CODES.OK,
+        "TripTales sidebar data fetched successfully",
+        data,
+      );
+    } catch (error) {
+      next(error);
+    }
+  }
 }

@@ -1,3 +1,4 @@
+import { ExportAdminTripTalesQueryDto } from "@/dtos/admin/trip-tales/admin-trip-tales.dto";
 import type {
   IPopulatedPost,
   IPost,
@@ -24,4 +25,6 @@ export interface ITripTalesRepository extends IBaseRepository<IPost> {
   }>;
 
   updatePostStatus(postId: string, status: PostStatus): Promise<IPost | null>;
+
+  findPostsForExport(query: ExportAdminTripTalesQueryDto): Promise<IPopulatedPost[]>;
 }

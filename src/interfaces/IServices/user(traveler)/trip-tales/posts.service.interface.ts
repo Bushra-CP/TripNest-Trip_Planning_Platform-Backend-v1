@@ -33,4 +33,18 @@ export interface IPostService {
   ): Promise<MyPostDetailsResponseDto>;
 
   deleteMyPost(postId: string, userId: string): Promise<void>;
+
+  getSidebarData(): Promise<{
+    trendingPlaces: {
+      rank: string;
+      name: string;
+      stories: string;
+    }[];
+    topStorytellers: {
+      userId: string;
+      name: string;
+      avatar: string;
+      stats: string;
+    }[];
+  }>;
 }

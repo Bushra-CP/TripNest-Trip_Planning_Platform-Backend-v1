@@ -155,4 +155,39 @@ export class PostRepository extends BaseRepository<IPost> implements IPostReposi
 
     return filter;
   }
+
+  // Get trending destinations based on published post count.
+  async getTrendingPlaces(limit: number): Promise<{ name: string; storyCount: number }[]> {
+    return this.model
+      .aggregate([
+        {
+          $match: {
+            status: "PUBLISHED",
+            destination: { $exists: true, $ne: "" },
+          },
+        },
+        {
+          $group: {
+            _id: { $trim: { input: "$destination" } },
+            storyCount: { $sum: 1 },
+          },
+        },
+        {
+          $sort: {
+            storyCount: -1,
+          },
+        },
+        {
+          $limit: limit,
+        },
+        {
+          $project: {
+            _id: 0,
+            name: "$_id",
+            storyCount: 1,
+          },
+        },
+      ])
+      .exec();
+  }
 }

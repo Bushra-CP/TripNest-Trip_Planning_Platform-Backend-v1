@@ -59,6 +59,13 @@ export class TripTalesRoutes {
       this._tripTalesController.getPosts.bind(this._tripTalesController),
     );
 
+    // Get TripTales sidebar data.
+    this.router.get(
+      "/sidebar",
+      this._authenticateMiddleware.optionalAuthenticate,
+      this._tripTalesController.getSidebarData.bind(this._tripTalesController),
+    );
+
     // Get one published post.
     this.router.get(
       "/posts/:postId",

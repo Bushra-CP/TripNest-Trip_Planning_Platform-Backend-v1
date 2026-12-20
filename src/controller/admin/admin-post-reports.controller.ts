@@ -1,7 +1,10 @@
 import type { Request, Response, NextFunction } from "express";
 import { inject, injectable } from "inversify";
 import { TYPES } from "@/di/types";
-import { AdminPostReportsQueryDto } from "@/dtos/admin/trip-tales/admin-post-reports.dto";
+import {
+  AdminPostReportsQueryDto,
+  ExportAdminPostReportsQueryDto,
+} from "@/dtos/admin/trip-tales/admin-post-reports.dto";
 import {
   PostReportReason,
   PostReportStatus,
@@ -202,4 +205,68 @@ export class AdminPostReportsController {
       next(error);
     }
   };
+
+  async exportReportsCSV(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const filters: ExportAdminPostReportsQueryDto = {
+        search: typeof req.query.search === "string" ? req.query.search.trim() : undefined,
+
+        status:
+          typeof req.query.status === "string"
+            ? (req.query.status as ExportAdminPostReportsQueryDto["status"])
+            : undefined,
+
+        reason:
+          typeof req.query.reason === "string"
+            ? (req.query.reason as ExportAdminPostReportsQueryDto["reason"])
+            : undefined,
+
+        sort:
+          typeof req.query.sort === "string"
+            ? (req.query.sort as ExportAdminPostReportsQueryDto["sort"])
+            : undefined,
+      };
+
+      const csv = await this._adminPostReportsService.exportReportsCSV(filters);
+
+      res.setHeader("Content-Type", "text/csv; charset=utf-8");
+      res.setHeader("Content-Disposition", 'attachment; filename="post-reports.csv"');
+
+      res.status(STATUS_CODES.OK).send("\uFEFF" + csv);
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  async exportReportsPDF(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const filters: ExportAdminPostReportsQueryDto = {
+        search: typeof req.query.search === "string" ? req.query.search.trim() : undefined,
+
+        status:
+          typeof req.query.status === "string"
+            ? (req.query.status as ExportAdminPostReportsQueryDto["status"])
+            : undefined,
+
+        reason:
+          typeof req.query.reason === "string"
+            ? (req.query.reason as ExportAdminPostReportsQueryDto["reason"])
+            : undefined,
+
+        sort:
+          typeof req.query.sort === "string"
+            ? (req.query.sort as ExportAdminPostReportsQueryDto["sort"])
+            : undefined,
+      };
+
+      const pdf = await this._adminPostReportsService.exportReportsPDF(filters);
+
+      res.setHeader("Content-Type", "application/pdf");
+      res.setHeader("Content-Disposition", 'attachment; filename="post-reports.pdf"');
+
+      res.status(STATUS_CODES.OK).send(pdf);
+    } catch (error) {
+      next(error);
+    }
+  }
 }

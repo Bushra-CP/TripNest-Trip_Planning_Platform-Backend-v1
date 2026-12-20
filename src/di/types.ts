@@ -198,4 +198,12 @@ export const TYPES = {
   AdminPostReportsService: Symbol.for("AdminPostReportsService"),
   AdminPostReportsController: Symbol.for("AdminPostReportsController"),
   AdminPostReportsRoutes: Symbol.for("AdminPostReportsRoutes"),
+
+  /* ==============================
+   * Admin Dashboard
+   * ============================== */
+  DashboardRepository: Symbol.for("DashboardRepository"),
+  DashboardService: Symbol.for("DashboardService"),
+  DashboardController: Symbol.for("DashboardController"),
+  DashboardRoutes: Symbol.for("DashboardRoutes"),
 } as const;

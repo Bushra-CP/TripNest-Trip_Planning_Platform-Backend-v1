@@ -28,4 +28,12 @@ export interface IPostRepository extends IBaseRepository<IPost> {
   updateMyPost(postId: string, userId: string, payload: Partial<IPost>): Promise<IPost | null>;
 
   deleteMyPost(postId: string, userId: string): Promise<IPost | null>;
+
+  // Get trending destinations based on published post count.
+  getTrendingPlaces(limit: number): Promise<
+    {
+      name: string;
+      storyCount: number;
+    }[]
+  >;
 }

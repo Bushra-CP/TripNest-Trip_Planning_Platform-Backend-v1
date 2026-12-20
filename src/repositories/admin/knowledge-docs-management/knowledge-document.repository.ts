@@ -51,6 +51,10 @@ export class KnowledgeDocumentRepository
       filter.status = status;
     }
 
+    filter.fileType = {
+      $nin: ["TRIP_TALES", "AI_ACQUIRED"],
+    };
+
     const pipeline: PipelineStage[] = [
       {
         $match: filter,
@@ -116,6 +120,10 @@ export class KnowledgeDocumentRepository
     if (status) {
       filter.status = status;
     }
+
+    filter.fileType = {
+      $nin: ["TRIP_TALES", "AI_ACQUIRED"],
+    };
 
     return this.model.countDocuments(filter).exec();
   }

@@ -402,4 +402,75 @@ export class PostService implements IPostService {
       }
     }
   }
+
+  async getSidebarData(): Promise<{
+    trendingPlaces: {
+      rank: string;
+      name: string;
+      stories: string;
+    }[];
+    topStorytellers: {
+      userId: string;
+      name: string;
+      avatar: string;
+      stats: string;
+    }[];
+  }> {
+    const [trendingPlaces, publishedPosts] = await Promise.all([
+      this._postRepository.getTrendingPlaces(5),
+      this._postRepository.findPublishedWithUser(),
+    ]);
+
+    // Format trending places.
+    const formattedTrendingPlaces = trendingPlaces.map((place, index) => ({
+      rank: String(index + 1).padStart(2, "0"),
+      name: place.name,
+      stories: `${place.storyCount} stories`,
+    }));
+
+    // Count published posts for each storyteller.
+    const storytellerMap = new Map<
+      string,
+      {
+        userId: string;
+        name: string;
+        avatar: string;
+        storyCount: number;
+      }
+    >();
+
+    for (const post of publishedPosts) {
+      const userId = post.userId._id.toString();
+      const profile = post.userId.travelerProfile;
+
+      const existingStoryteller = storytellerMap.get(userId);
+
+      if (existingStoryteller) {
+        existingStoryteller.storyCount += 1;
+      } else {
+        storytellerMap.set(userId, {
+          userId,
+          name: profile?.fullName ?? "Traveler",
+          avatar: profile?.profileImageUrl ?? "",
+          storyCount: 1,
+        });
+      }
+    }
+
+    // Sort storytellers by published post count.
+    const topStorytellers = Array.from(storytellerMap.values())
+      .sort((a, b) => b.storyCount - a.storyCount)
+      .slice(0, 5)
+      .map((storyteller) => ({
+        userId: storyteller.userId,
+        name: storyteller.name,
+        avatar: storyteller.avatar,
+        stats: `${storyteller.storyCount} stories`,
+      }));
+
+    return {
+      trendingPlaces: formattedTrendingPlaces,
+      topStorytellers,
+    };
+  }
 }
