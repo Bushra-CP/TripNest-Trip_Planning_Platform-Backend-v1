@@ -10,6 +10,7 @@ import { IUser } from "@/interfaces/IModel/IUser";
 import { IAdminUserRepository } from "@/interfaces/IRepository/admin/user-management/IAdminUserRepository";
 
 import {
+  ExportUsersRequestDto,
   GetUsersRequestDto,
   PaginatedUsers,
   UserWithProfile,
@@ -174,5 +175,85 @@ export class AdminUserRepository extends BaseRepository<IUser> implements IAdmin
 
       totalPages,
     };
+  }
+
+  async getUsersForExport(query: ExportUsersRequestDto): Promise<UserWithProfile[]> {
+    const { search, status } = query;
+
+    const userMatch: Record<string, unknown> = {
+      role: UserRole.TRAVELER,
+    };
+
+    if (status) {
+      userMatch.isActive = status === UserStatus.ACTIVE;
+    }
+
+    const pipeline: PipelineStage[] = [
+      {
+        $match: userMatch,
+      },
+      {
+        $lookup: {
+          from: TravelerProfileModel.collection.name,
+          localField: "_id",
+          foreignField: "userId",
+          as: "travelerProfile",
+        },
+      },
+      {
+        $unwind: {
+          path: "$travelerProfile",
+          preserveNullAndEmptyArrays: true,
+        },
+      },
+      ...(search
+        ? [
+            {
+              $match: {
+                $or: [
+                  {
+                    email: {
+                      $regex: search,
+                      $options: "i",
+                    },
+                  },
+                  {
+                    "travelerProfile.fullName": {
+                      $regex: search,
+                      $options: "i",
+                    },
+                  },
+                  {
+                    "travelerProfile.phone": {
+                      $regex: search,
+                      $options: "i",
+                    },
+                  },
+                ],
+              },
+            } as PipelineStage.Match,
+          ]
+        : []),
+      {
+        $sort: {
+          createdAt: -1,
+        },
+      },
+      {
+        $project: {
+          _id: 0,
+          id: { $toString: "$_id" },
+          email: 1,
+          role: 1,
+          isActive: 1,
+          createdAt: 1,
+          fullName: "$travelerProfile.fullName",
+          phone: "$travelerProfile.phone",
+          profileImageUrl: "$travelerProfile.profileImageUrl",
+        },
+      },
+    ];
+
+    return UserModel.aggregate<UserWithProfile>(pipeline).exec();
   }
 }

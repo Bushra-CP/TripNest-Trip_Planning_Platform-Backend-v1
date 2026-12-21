@@ -6,6 +6,7 @@ import {
   AdminPostReportDto,
   AdminPostReportsStatsDto,
   AdminPostReportsQueryDto,
+  ExportAdminPostReportsQueryDto,
 } from "@/dtos/admin/trip-tales/admin-post-reports.dto";
 
 export interface IAdminPostReportsRepository extends IBaseRepository<IPostReport> {
@@ -20,4 +21,6 @@ export interface IAdminPostReportsRepository extends IBaseRepository<IPostReport
 
   // Count reports grouped by status.
   countReportsByStatus(): Promise<AdminPostReportsStatsDto>;
+
+  findReportsForExport(filters: ExportAdminPostReportsQueryDto): Promise<AdminPostReportDto[]>;
 }

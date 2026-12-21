@@ -106,5 +106,37 @@ export class AdminTripTalesRoutes {
       this._authorizeMiddleware.authorize(UserRole.ADMIN),
       this._adminTripTalesController.unblockPost.bind(this._adminTripTalesController),
     );
+
+    // Export TripTales as CSV
+    this.router.get(
+      "/trip-tales/export/csv",
+      this._authenticateMiddleware.authenticate,
+      this._authorizeMiddleware.authorize(UserRole.ADMIN),
+      this._adminTripTalesController.exportPostsCSV.bind(this._adminTripTalesController),
+    );
+
+    // Export TripTales as PDF
+    this.router.get(
+      "/trip-tales/export/pdf",
+      this._authenticateMiddleware.authenticate,
+      this._authorizeMiddleware.authorize(UserRole.ADMIN),
+      this._adminTripTalesController.exportPostsPDF.bind(this._adminTripTalesController),
+    );
+
+    // Export Post Reports as CSV
+    this.router.get(
+      "/trip-tales/reports/export/csv",
+      this._authenticateMiddleware.authenticate,
+      this._authorizeMiddleware.authorize(UserRole.ADMIN),
+      this._adminPostReportsController.exportReportsCSV.bind(this._adminPostReportsController),
+    );
+
+    // Export Post Reports as PDF
+    this.router.get(
+      "/trip-tales/reports/export/pdf",
+      this._authenticateMiddleware.authenticate,
+      this._authorizeMiddleware.authorize(UserRole.ADMIN),
+      this._adminPostReportsController.exportReportsPDF.bind(this._adminPostReportsController),
+    );
   }
 }

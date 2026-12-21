@@ -1,5 +1,6 @@
 import { TYPES } from "@/di/types";
 import {
+  ExportUsersRequestDto,
   GetUsersRequestDto,
   GetUsersResponseDto,
   UpdateUserStatusDto,
@@ -17,6 +18,12 @@ import { AppError } from "@/shared/errors/app.error";
 import { inject } from "inversify";
 import { UserProfileMapper } from "@/mapper/user-profile.mapper";
 import { ITripRepository } from "@/interfaces/IRepository/user(traveler)/trip-planning/trip.repository.interface";
+import {
+  ExportColumn,
+  ExportRow,
+  generateCSV,
+  generatePDF,
+} from "@/shared/utils/export-file.utils";
 
 export class UserManagementService implements IUserManagementService {
   constructor(
@@ -86,5 +93,39 @@ export class UserManagementService implements IUserManagementService {
       userId: user._id.toString(),
       isActive: user.isActive,
     };
+  }
+
+  private readonly exportColumns: ExportColumn[] = [
+    { header: "Name", key: "fullName" },
+    { header: "Email", key: "email" },
+    { header: "Phone", key: "phone" },
+    { header: "Role", key: "role" },
+    { header: "Status", key: "status" },
+    { header: "Joined Date", key: "createdAt" },
+  ];
+
+  private async getExportRows(query: ExportUsersRequestDto): Promise<ExportRow[]> {
+    const users = await this._userManagementRepository.getUsersForExport(query);
+
+    return users.map((user) => ({
+      fullName: user.fullName || "N/A",
+      email: user.email,
+      phone: user.phone || "N/A",
+      role: user.role,
+      status: user.isActive ? "Active" : "Blocked",
+      createdAt: user.createdAt,
+    }));
+  }
+
+  async exportUsersCSV(query: ExportUsersRequestDto): Promise<string> {
+    const rows = await this.getExportRows(query);
+
+    return generateCSV(this.exportColumns, rows);
+  }
+
+  async exportUsersPDF(query: ExportUsersRequestDto): Promise<Buffer> {
+    const rows = await this.getExportRows(query);
+
+    return generatePDF("User Management Report", this.exportColumns, rows);
   }
 }

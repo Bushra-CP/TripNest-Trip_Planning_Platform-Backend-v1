@@ -2,7 +2,10 @@ import type { Request, Response, NextFunction } from "express";
 import { inject, injectable } from "inversify";
 import { TYPES } from "@/di/types";
 import { IAdminTripTalesService } from "@/interfaces/IServices/admin/trip-tales/admin-trip-tales.service.interface";
-import { AdminTripTalesQueryDto } from "@/dtos/admin/trip-tales/admin-trip-tales.dto";
+import {
+  AdminTripTalesQueryDto,
+  ExportAdminTripTalesQueryDto,
+} from "@/dtos/admin/trip-tales/admin-trip-tales.dto";
 import { ResponseHandler } from "@/shared/http/responseHandler";
 import { STATUS_CODES } from "@/enums/status.codes.enum";
 
@@ -129,5 +132,59 @@ export class AdminTripTalesController {
     }
 
     return parsed;
+  }
+
+  async exportPostsCSV(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const query: ExportAdminTripTalesQueryDto = {
+        search: typeof req.query.search === "string" ? req.query.search.trim() : undefined,
+
+        status:
+          typeof req.query.status === "string"
+            ? (req.query.status as ExportAdminTripTalesQueryDto["status"])
+            : undefined,
+
+        sort:
+          typeof req.query.sort === "string"
+            ? (req.query.sort as ExportAdminTripTalesQueryDto["sort"])
+            : undefined,
+      };
+
+      const csv = await this._adminTripTalesService.exportPostsCSV(query);
+
+      res.setHeader("Content-Type", "text/csv; charset=utf-8");
+      res.setHeader("Content-Disposition", 'attachment; filename="triptales.csv"');
+
+      res.status(STATUS_CODES.OK).send("\uFEFF" + csv);
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  async exportPostsPDF(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const query: ExportAdminTripTalesQueryDto = {
+        search: typeof req.query.search === "string" ? req.query.search.trim() : undefined,
+
+        status:
+          typeof req.query.status === "string"
+            ? (req.query.status as ExportAdminTripTalesQueryDto["status"])
+            : undefined,
+
+        sort:
+          typeof req.query.sort === "string"
+            ? (req.query.sort as ExportAdminTripTalesQueryDto["sort"])
+            : undefined,
+      };
+
+      const pdf = await this._adminTripTalesService.exportPostsPDF(query);
+
+      res.setHeader("Content-Type", "application/pdf");
+      res.setHeader("Content-Disposition", 'attachment; filename="triptales.pdf"');
+
+      res.status(STATUS_CODES.OK).send(pdf);
+    } catch (error) {
+      next(error);
+    }
   }
 }

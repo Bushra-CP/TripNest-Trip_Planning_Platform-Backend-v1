@@ -5,6 +5,7 @@ import type {
   AdminTripTalesPostDto,
   AdminTripTalesQueryDto,
   AdminTripTalesStatsDto,
+  ExportAdminTripTalesQueryDto,
   PaginatedAdminTripTalesResponseDto,
 } from "@/dtos/admin/trip-tales/admin-trip-tales.dto";
 import { IAdminTripTalesService } from "@/interfaces/IServices/admin/trip-tales/admin-trip-tales.service.interface";
@@ -15,6 +16,12 @@ import { STATUS_CODES } from "@/enums/status.codes.enum";
 import { AppError } from "@/shared/errors/app.error";
 import { IKnowledgeChunkRepository } from "@/interfaces/IRepository/user(traveler)/trip-planning/knowledge-chunk-repo.interface";
 import { IKnowledgeDocumentRepository } from "@/interfaces/IRepository/admin/knowledge-docs-management/IKnowledgeDocumentRepository";
+import {
+  ExportColumn,
+  ExportRow,
+  generateCSV,
+  generatePDF,
+} from "@/shared/utils/export-file.utils";
 
 @injectable()
 export class AdminTripTalesService implements IAdminTripTalesService {
@@ -131,5 +138,45 @@ export class AdminTripTalesService implements IAdminTripTalesService {
       document._id as Types.ObjectId,
       isRetrievable,
     );
+  }
+
+  private readonly exportColumns: ExportColumn[] = [
+    { header: "Post ID", key: "id" },
+    { header: "Title", key: "title" },
+    { header: "Author", key: "author" },
+    { header: "Destination", key: "destination" },
+    { header: "Content", key: "content" },
+    { header: "Tags", key: "tags" },
+    { header: "Status", key: "status" },
+    { header: "Created At", key: "createdAt" },
+  ];
+
+  private async getExportRows(query: ExportAdminTripTalesQueryDto): Promise<ExportRow[]> {
+    const posts = await this._tripTalesRepository.findPostsForExport(query);
+
+    const mappedPosts = posts.map((post) => TripTalesPostMapper.toAdminPostResponse(post));
+
+    return mappedPosts.map((post) => ({
+      id: post.id,
+      title: post.title,
+      author: post.user.fullName,
+      destination: post.destination,
+      content: post.content,
+      tags: post.tags.join(", "),
+      status: post.status,
+      createdAt: post.createdAt,
+    }));
+  }
+
+  async exportPostsCSV(query: ExportAdminTripTalesQueryDto): Promise<string> {
+    const rows = await this.getExportRows(query);
+
+    return generateCSV(this.exportColumns, rows);
+  }
+
+  async exportPostsPDF(query: ExportAdminTripTalesQueryDto): Promise<Buffer> {
+    const rows = await this.getExportRows(query);
+
+    return generatePDF("TripTales Management Report", this.exportColumns, rows);
   }
 }

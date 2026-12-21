@@ -1,3 +1,4 @@
+import { ExportAdminTripTalesQueryDto } from "@/dtos/admin/trip-tales/admin-trip-tales.dto";
 import type {
   IPopulatedPost,
   IPost,
@@ -222,5 +223,96 @@ export class TripTalesRepository extends BaseRepository<IPost> implements ITripT
       { $set: { status } },
       { new: true, runValidators: true },
     ).exec();
+  }
+
+  async findPostsForExport(query: ExportAdminTripTalesQueryDto): Promise<IPopulatedPost[]> {
+    const { search, status, sort = "newest" } = query;
+
+    const pipeline: PipelineStage[] = [
+      {
+        $lookup: {
+          from: "users",
+          localField: "userId",
+          foreignField: "_id",
+          as: "user",
+        },
+      },
+      {
+        $unwind: {
+          path: "$user",
+          preserveNullAndEmptyArrays: true,
+        },
+      },
+      {
+        $lookup: {
+          from: "travelerprofiles",
+          localField: "user.travelerProfile",
+          foreignField: "_id",
+          as: "travelerProfile",
+        },
+      },
+      {
+        $unwind: {
+          path: "$travelerProfile",
+          preserveNullAndEmptyArrays: true,
+        },
+      },
+    ];
+
+    const match: Record<string, unknown> = {};
+
+    if (status) {
+      match.status = status;
+    }
+
+    if (search?.trim()) {
+      const escapedSearch = search.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+      const searchRegex = new RegExp(escapedSearch, "i");
+
+      match.$or = [
+        { title: searchRegex },
+        { destination: searchRegex },
+        { tags: searchRegex },
+        { "travelerProfile.fullName": searchRegex },
+      ];
+    }
+
+    if (Object.keys(match).length > 0) {
+      pipeline.push({
+        $match: match,
+      });
+    }
+
+    pipeline.push(
+      {
+        $sort: {
+          createdAt: sort === "oldest" ? 1 : -1,
+          _id: sort === "oldest" ? 1 : -1,
+        },
+      },
+      {
+        $project: {
+          _id: 1,
+          userId: {
+            _id: "$user._id",
+            travelerProfile: {
+              fullName: "$travelerProfile.fullName",
+              profileImageUrl: "$travelerProfile.profileImageUrl",
+            },
+          },
+          title: 1,
+          destination: 1,
+          content: 1,
+          tags: 1,
+          media: 1,
+          status: 1,
+          createdAt: 1,
+          updatedAt: 1,
+        },
+      },
+    );
+
+    return PostModel.aggregate<IPopulatedPost>(pipeline).exec();
   }
 }

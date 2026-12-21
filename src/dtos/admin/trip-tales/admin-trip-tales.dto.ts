@@ -51,3 +51,9 @@ export interface PaginatedAdminTripTalesResponseDto {
     hasPreviousPage: boolean;
   };
 }
+
+export interface ExportAdminTripTalesQueryDto {
+  search?: string | undefined;
+  status?: PostStatus | undefined;
+  sort?: "newest" | "oldest" | undefined;
+}

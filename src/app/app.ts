@@ -14,6 +14,8 @@ import { TripPlanningRoutes } from "@/routes/user(traveler)/trip-planning.routes
 import { KnowledgeDocumentRoutes } from "@/routes/admin/knowledge-document.routes";
 import { TripTalesRoutes } from "@/routes/user(traveler)/trip-tales.routes";
 import { AdminTripTalesRoutes } from "@/routes/admin/admin-trip-tales.routes";
+import { DashboardRoutes } from "@/routes/admin/admin.dashboard.routes";
+import { AnalyticsRoutes } from "@/routes/admin/analytics.routes";
 
 const app = express();
 
@@ -32,6 +34,10 @@ const tripPlanningRoute = container.get<TripPlanningRoutes>(TYPES.TripPlanningRo
 const tripTalesRoute = container.get<TripTalesRoutes>(TYPES.TripTalesRoutes);
 
 const adminTripTalesRoute = container.get<AdminTripTalesRoutes>(TYPES.AdminTripTalesRoutes);
+
+const dashboardRoutes = container.get<DashboardRoutes>(TYPES.DashboardRoutes);
+
+const analyticsRoutes = container.get<AnalyticsRoutes>(TYPES.AnalyticsRoutes);
 
 const errorMiddleware = container.get<ErrorMiddleware>(TYPES.ErrorMiddleware);
 
@@ -53,6 +59,8 @@ app.use("/trip-tales", tripTalesRoute.router);
 app.use("/admin", userManagementRoute.router);
 app.use("/admin", knowledgeDocumentRoutes.router);
 app.use("/admin", adminTripTalesRoute.router);
+app.use("/admin", dashboardRoutes.router);
+app.use("/admin", analyticsRoutes.router);
 // Route not found
 app.use(notFoundMiddleware);
 

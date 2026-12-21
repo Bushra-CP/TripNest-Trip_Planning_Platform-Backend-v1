@@ -1,4 +1,5 @@
 import {
+  ExportUsersRequestDto,
   GetUsersRequestDto,
   GetUsersResponseDto,
   UpdateUserStatusDto,
@@ -11,4 +12,8 @@ export interface IUserManagementService {
   updateUserStatus(payload: UpdateUserStatusDto): Promise<UpdateUserStatusDto>;
 
   getUserDetails(userId: string): Promise<UserProfile>;
+
+  exportUsersCSV(query: ExportUsersRequestDto): Promise<string>;
+
+  exportUsersPDF(query: ExportUsersRequestDto): Promise<Buffer>;
 }

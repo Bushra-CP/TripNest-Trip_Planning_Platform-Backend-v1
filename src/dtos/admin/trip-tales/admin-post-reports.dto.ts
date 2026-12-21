@@ -85,3 +85,10 @@ export interface AdminPostReportsStatsDto {
   resolved: number;
   rejected: number;
 }
+
+export interface ExportAdminPostReportsQueryDto {
+  search?: string | undefined;
+  status?: PostReportStatus | undefined;
+  reason?: PostReportReason | undefined;
+  sort?: "newest" | "oldest" | undefined;
+}

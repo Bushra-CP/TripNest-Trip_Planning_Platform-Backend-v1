@@ -97,3 +97,8 @@ export interface UpdateUserStatusDto {
 
   isActive: boolean;
 }
+
+export interface ExportUsersRequestDto {
+  search?: string | undefined;
+  status?: UserStatus | undefined;
+}

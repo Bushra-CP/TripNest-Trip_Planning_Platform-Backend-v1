@@ -18,6 +18,7 @@ export class AuthMapper {
         email: user.email,
         role: user.role,
         profileImage: profile.profileImageUrl || "",
+        provider: user.provider,
       },
       accessToken,
       refreshToken,

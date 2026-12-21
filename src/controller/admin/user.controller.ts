@@ -2,7 +2,11 @@ import { Request, Response, NextFunction } from "express";
 import { inject, injectable } from "inversify";
 import { STATUS_CODES } from "../../enums/status.codes.enum";
 import { SuccessMessages } from "@/enums/messages.enum";
-import { GetUsersRequestDto, UserStatus } from "@/dtos/admin/user-management/users.dto";
+import {
+  ExportUsersRequestDto,
+  GetUsersRequestDto,
+  UserStatus,
+} from "@/dtos/admin/user-management/users.dto";
 import { TYPES } from "@/di/types";
 import { IUserManagementService } from "@/interfaces/IServices/admin/IUserManagementService";
 import { ResponseHandler } from "@/shared/http/responseHandler";
@@ -76,6 +80,42 @@ export class UserManagementController {
       });
 
       ResponseHandler.success(res, STATUS_CODES.OK, SuccessMessages.USER_STATUS_UPDATED, data);
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  async exportUsersCSV(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const query: ExportUsersRequestDto = {
+        search: req.query.search as string | undefined,
+        status: req.query.status as UserStatus | undefined,
+      };
+
+      const csv = await this._userManagementService.exportUsersCSV(query);
+
+      res.setHeader("Content-Type", "text/csv; charset=utf-8");
+      res.setHeader("Content-Disposition", 'attachment; filename="users.csv"');
+
+      res.status(STATUS_CODES.OK).send("\uFEFF" + csv);
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  async exportUsersPDF(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const query: ExportUsersRequestDto = {
+        search: req.query.search as string | undefined,
+        status: req.query.status as UserStatus | undefined,
+      };
+
+      const pdf = await this._userManagementService.exportUsersPDF(query);
+
+      res.setHeader("Content-Type", "application/pdf");
+      res.setHeader("Content-Disposition", 'attachment; filename="users.pdf"');
+
+      res.status(STATUS_CODES.OK).send(pdf);
     } catch (error) {
       next(error);
     }

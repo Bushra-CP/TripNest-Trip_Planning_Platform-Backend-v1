@@ -7,6 +7,7 @@ export interface IAuthResult {
     email: string;
     role: UserRole;
     profileImage?: string;
+    provider: string;
   };
 
   accessToken: string;

@@ -49,5 +49,19 @@ export class UserManagementRoutes {
       this._authorizeMiddleware.authorize(UserRole.ADMIN),
       this._userManagementController.getUserDetails.bind(this._userManagementController),
     );
+
+    this.router.get(
+      "/users/export/csv",
+      this._authenticateMiddleware.authenticate,
+      this._authorizeMiddleware.authorize(UserRole.ADMIN),
+      this._userManagementController.exportUsersCSV.bind(this._userManagementController),
+    );
+
+    this.router.get(
+      "/users/export/pdf",
+      this._authenticateMiddleware.authenticate,
+      this._authorizeMiddleware.authorize(UserRole.ADMIN),
+      this._userManagementController.exportUsersPDF.bind(this._userManagementController),
+    );
   }
 }

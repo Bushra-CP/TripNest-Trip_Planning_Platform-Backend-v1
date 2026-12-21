@@ -183,6 +183,8 @@ export class AuthController {
   ////////// CHANGE EMAIL //////////
   async changeEmail(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
+      console.log("reached here:changePassword");
+
       const userId = req.user.userId;
 
       const { currentEmail, newEmail, currentPassword } = req.body;
