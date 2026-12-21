@@ -10,7 +10,7 @@ export const calculateTripStatus = async (
 
   const requirements = state.tripRequirements;
 
-  // Check required trip information.
+  // Check required itinerary information.
 
   if (!requirements.source) {
     missingFields.push("source");
@@ -20,28 +20,12 @@ export const calculateTripStatus = async (
     missingFields.push("destinations");
   }
 
-  if (!requirements.startDate) {
-    missingFields.push("startDate");
-  }
-
   if (!requirements.totalDays) {
     missingFields.push("totalDays");
   }
 
-  if (!requirements.numberOfTravelers) {
-    missingFields.push("numberOfTravelers");
-  }
-
-  if (!requirements.budget) {
-    missingFields.push("budget");
-  }
-
   if (!requirements.travelMode) {
     missingFields.push("travelMode");
-  }
-
-  if (!requirements.tripType) {
-    missingFields.push("tripType");
   }
 
   /*

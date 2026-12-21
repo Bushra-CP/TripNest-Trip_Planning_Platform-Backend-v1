@@ -206,4 +206,8 @@ export const TYPES = {
   DashboardService: Symbol.for("DashboardService"),
   DashboardController: Symbol.for("DashboardController"),
   DashboardRoutes: Symbol.for("DashboardRoutes"),
+  AnalyticsRepository: Symbol.for("AnalyticsRepository"),
+  AnalyticsService: Symbol.for("AnalyticsService"),
+  AnalyticsController: Symbol.for("AnalyticsController"),
+  AnalyticsRoutes: Symbol.for("AnalyticsRoutes"),
 } as const;

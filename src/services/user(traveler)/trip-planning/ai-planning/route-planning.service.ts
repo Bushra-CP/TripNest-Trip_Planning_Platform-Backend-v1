@@ -10,6 +10,7 @@ import type {
 } from "@/interfaces/trip-planning/route.interfaces";
 import { TYPES } from "@/di/types";
 import { TravelModeMapper } from "@/mapper/travel-mode.mapper";
+import { Logger } from "winston";
 
 interface LocationDetails {
   city: string;
@@ -24,6 +25,9 @@ export class RoutePlanningService {
   private readonly geocodingApiUrl = "https://maps.googleapis.com/maps/api/geocode/json";
 
   constructor(
+    @inject(TYPES.Logger)
+    private readonly _logger: Logger,
+
     @inject(TYPES.TravelModeMapper)
     private readonly _travelModeMapper: TravelModeMapper,
   ) {}
@@ -122,6 +126,18 @@ export class RoutePlanningService {
     const data = (await response.json()) as GoogleRoutesApiResponse;
 
     const route = data.routes?.[0];
+
+    this._logger.info("[ROUTE DEBUG]", {
+      source: request.source,
+      destinations: request.destinations,
+      travelMode: finalTravelMode,
+      distanceMeters: route?.distanceMeters,
+      duration: route?.duration,
+      legs: route?.legs?.map((leg) => ({
+        distanceMeters: leg.distanceMeters,
+        duration: leg.duration,
+      })),
+    });
 
     if (!route) {
       throw new Error("No route was found for the given locations");

@@ -1441,7 +1441,7 @@ Day destination: ${day.destination ?? "Not specified"}
 Day title: ${day.title}
 Day description: ${day.description}
 
-TRAVEL MODE:
+PREFERRED TRAVEL MODE:
 ${travelMode}
 
 SAVED PUBLIC TRANSPORT JOURNEYS FOR THIS DAY:
@@ -1507,7 +1507,46 @@ INSTRUCTIONS:
 10. Consider a reasonable starting time for the day.
     Prefer a practical daytime schedule.
 
-11. SAVED PUBLIC TRANSPORT JOURNEYS:
+11. TRANSPORTATION PRIORITY AND PREFERENCES:
+
+    Follow this priority order when handling transportation:
+
+    PRIORITY 1 – SAVED TRANSPORTATION BOOKINGS:
+
+    - Always give the highest priority to actual saved transportation
+      bookings provided in SAVED PUBLIC TRANSPORT JOURNEYS.
+    - Saved bookings are the source of truth for transportation
+      between destinations.
+    - Respect their actual transportation mode, boarding location,
+      destination, departure time, and arrival time.
+    - Never replace a saved booking with the user's preferred
+      transportation mode.
+    - For example, if the user's preferred travel mode is BUS but
+      a saved booking specifies a FLIGHT from Delhi to Kochi,
+      respect the FLIGHT booking.
+
+    PRIORITY 2 – PREFERRED TRAVEL MODE:
+
+    - Use the preferred travel mode only when there is no saved
+      transportation booking for the relevant journey.
+    - The preferred mode represents the user's preference,
+      not a confirmed reservation.
+    - It may guide transportation recommendations for unbooked
+      journeys.
+    - Never assume that transportation has been booked simply
+      because a preferred mode is specified.
+
+    IMPORTANT RESTRICTIONS:
+
+    - Do not invent confirmed transportation bookings.
+    - Do not invent departure times, arrival times, or journey
+      durations for unbooked transportation.
+    - Do not create transit activities that imply an unbooked
+      journey is confirmed.
+    - Never allow the preferred travel mode to override an
+      actual saved booking.
+
+12. SAVED PUBLIC TRANSPORT JOURNEYS:
 
     - There may be multiple saved journeys affecting this day.
     - Treat every saved booking as the source of truth.
@@ -1531,7 +1570,8 @@ INSTRUCTIONS:
     - Do not invent missing departure or arrival times.
     - Never change saved booking timestamps.
 
-12. OPERATING HOURS:
+13. OPERATING HOURS:
+
     - Respect the supplied opening and closing times.
     - Ensure the entire activity duration fits before closing.
     - Respect last-entry restrictions when provided.
@@ -1543,19 +1583,19 @@ INSTRUCTIONS:
     - Do not assume weekly operating periods belong to this specific
       itinerary date unless the date is known.
 
-13. If all attractions cannot reasonably fit into one day:
+14. If all attractions cannot reasonably fit into one day:
     - Do not shorten activity durations.
     - Do not ignore operating-hour restrictions.
     - Do not invent opening hours.
     - Return the best possible schedule while preserving attraction order.
 
-14. ${
+15. ${
         attempt > 1
           ? "Correct ALL the scheduling problems listed above. Do not repeat the previous conflicts."
           : "Generate a feasible schedule following all the constraints."
       }
 
-15. Return only valid JSON.
+16. Return only valid JSON.
 
 REQUIRED JSON STRUCTURE:
 
