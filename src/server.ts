@@ -1,3 +1,4 @@
+import "./instrumentation";
 import http from "http";
 import { Server } from "socket.io";
 import { connectDB } from "@/config/db";
