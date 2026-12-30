@@ -4,7 +4,7 @@
   "description": "TripNest Trip Planning Platform Backend",
   "main": "dist/server.js",
   "scripts": {
-    "build": "tsc",
+    "build": "tsc && tsc-alias",
     "start": "node dist/server.js",
     "dev": "tsx watch src/server.ts",
     "test": "echo \"Error: no test specified\" && exit 1",
@@ -95,6 +95,7 @@
     "install": "^0.13.0",
     "lint-staged": "^16.4.0",
     "prettier": "^3.9.5",
+    "tsc-alias": "^1.9.13",
     "tsx": "^4.23.0",
     "typescript": "^6.0.3",
     "typescript-eslint": "^8.64.0"
