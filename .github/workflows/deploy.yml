@@ -10,39 +10,15 @@ on:
 jobs:
   deploy:
     name: Deploy Backend to AWS EC2
-    runs-on: ubuntu-latest
+    runs-on: self-hosted
 
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Configure SSH
-        env:
-          EC2_SSH_KEY: ${{ secrets.EC2_SSH_KEY }}
-          EC2_KNOWN_HOSTS: ${{ secrets.EC2_KNOWN_HOSTS }}
-        run: |
-          mkdir -p ~/.ssh
-          chmod 700 ~/.ssh
-
-          echo "$EC2_SSH_KEY" > ~/.ssh/id_ed25519
-          chmod 600 ~/.ssh/id_ed25519
-
-          echo "$EC2_KNOWN_HOSTS" >> ~/.ssh/known_hosts
-          chmod 600 ~/.ssh/known_hosts
-
       - name: Deploy backend
-        env:
-          EC2_HOST: ${{ secrets.EC2_HOST }}
-          EC2_USER: ${{ secrets.EC2_USER }}
         run: |
-          ssh $EC2_USER@$EC2_HOST << 'EOF'
-            set -e
+          cd ~/TripNest/backend
 
-            cd ~/TripNest/backend
+          git pull --ff-only origin main
 
-            git pull --ff-only origin main
+          docker compose up -d --build backend
 
-            docker compose up -d --build backend
-
-            docker compose ps backend
-          EOF
+          docker compose ps backend
