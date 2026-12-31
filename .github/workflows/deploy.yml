@@ -57,10 +57,30 @@ jobs:
 
           echo "Checking backend HTTP response..."
 
-          HTTP_STATUS=$(curl -sS -o /dev/null -w "%{http_code}" http://127.0.0.1:3000/)
+          HTTP_STATUS=""
 
-          if [ "$HTTP_STATUS" -lt 200 ] || [ "$HTTP_STATUS" -ge 500 ]; then
-            echo "Backend deployment verification failed: HTTP $HTTP_STATUS"
+          for attempt in {1..12}; do
+            HTTP_STATUS=$(curl -s -o /dev/null -w "%{http_code}" \
+              --max-time 5 http://127.0.0.1:3000/ || true)
+
+            if [[ "$HTTP_STATUS" =~ ^[0-9]{3}$ ]] &&
+               [ "$HTTP_STATUS" -ge 200 ] &&
+               [ "$HTTP_STATUS" -lt 500 ]; then
+
+              echo "Backend is responding successfully: HTTP $HTTP_STATUS"
+              break
+            fi
+
+            echo "Backend not ready yet (attempt $attempt/12). Retrying in 5 seconds..."
+
+            sleep 5
+          done
+
+          if [[ ! "$HTTP_STATUS" =~ ^[0-9]{3}$ ]] ||
+             [ "$HTTP_STATUS" -lt 200 ] ||
+             [ "$HTTP_STATUS" -ge 500 ]; then
+
+            echo "Backend deployment verification failed: HTTP ${HTTP_STATUS:-no response}"
             exit 1
           fi
 
