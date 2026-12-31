@@ -6,7 +6,7 @@ export const registerSchema = z.object({
     fullName: z
       .string()
       .trim()
-      .min(4, ValidationMessages.FULL_NAME_ERROR1)
+      .min(3, ValidationMessages.FULL_NAME_ERROR1)
       .max(50, ValidationMessages.FULL_NAME_ERROR2),
 
     email: z.string().trim().email(ValidationMessages.ENTER_VALID_EMAIL).toLowerCase(),
