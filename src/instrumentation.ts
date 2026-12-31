@@ -28,7 +28,14 @@ if (process.env.NODE_ENV === "production") {
       }),
     ],
 
-    instrumentations: [getNodeAutoInstrumentations()],
+    instrumentations: [
+      getNodeAutoInstrumentations({
+        "@opentelemetry/instrumentation-winston": {
+          enabled: true,
+          disableLogSending: false,
+        },
+      }),
+    ],
   });
 
   sdk.start();
