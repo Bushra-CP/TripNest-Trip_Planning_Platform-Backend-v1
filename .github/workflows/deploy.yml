@@ -60,7 +60,7 @@ jobs:
           HTTP_STATUS=$(curl -sS -o /dev/null -w "%{http_code}" http://127.0.0.1:3000/)
 
           if [ "$HTTP_STATUS" -lt 200 ] || [ "$HTTP_STATUS" -ge 500 ]; then
-            echo "Backend health check failed: HTTP $HTTP_STATUS"
+            echo "Backend deployment verification failed: HTTP $HTTP_STATUS"
             exit 1
           fi
 
@@ -68,6 +68,22 @@ jobs:
 
           echo "Backend deployment completed successfully!"
 
+          echo "Cleaning old backend backups..."
+
+          mapfile -t OLD_BACKUPS < <(
+            docker images --format '{{.Tag}}' backend-backup |
+            grep -E '^[0-9]{8}-[0-9]{6}$' |
+            sort -r |
+            tail -n +4
+          )
+
+          for backup in "${OLD_BACKUPS[@]}"; do
+            echo "Removing old backup: $backup"
+            docker image rm "backend-backup:$backup"
+          done
+
           echo "Previous image backup: $BACKUP_IMAGE"
+
+          echo "Backend backup retention completed!"
 
           docker compose ps backend
