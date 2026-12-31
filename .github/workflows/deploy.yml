@@ -15,10 +15,59 @@ jobs:
     steps:
       - name: Deploy backend
         run: |
+          set -Eeuo pipefail
+
           cd ~/TripNest/backend
+
+          echo "Pulling latest backend code..."
 
           git pull --ff-only origin main
 
+          DEPLOY_ID=$(date +%Y%m%d-%H%M%S)
+
+          CURRENT_IMAGE=$(docker inspect tripnest-backend --format '{{.Image}}')
+
+          BACKUP_IMAGE="backend-backup:$DEPLOY_ID"
+
+          echo "Backing up previous backend image..."
+
+          docker tag "$CURRENT_IMAGE" "$BACKUP_IMAGE"
+
+          rollback() {
+            trap - ERR
+
+            echo "Deployment failed! Restoring previous backend..."
+
+            docker tag "$BACKUP_IMAGE" backend-backend:latest
+
+            docker compose up -d --no-build backend
+
+            echo "Previous backend image restored."
+          }
+
+          trap 'rollback' ERR
+
+          echo "Building and deploying new backend..."
+
           docker compose up -d --build backend
+
+          echo "Checking backend container..."
+
+          docker compose ps --status running -q backend | grep -q .
+
+          echo "Checking backend HTTP response..."
+
+          HTTP_STATUS=$(curl -sS -o /dev/null -w "%{http_code}" http://127.0.0.1:3000/)
+
+          if [ "$HTTP_STATUS" -lt 200 ] || [ "$HTTP_STATUS" -ge 500 ]; then
+            echo "Backend health check failed: HTTP $HTTP_STATUS"
+            exit 1
+          fi
+
+          trap - ERR
+
+          echo "Backend deployment completed successfully!"
+
+          echo "Previous image backup: $BACKUP_IMAGE"
 
           docker compose ps backend
