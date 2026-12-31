@@ -1,5 +1,5 @@
 import { Request, Response, NextFunction } from "express";
-import { ZodError } from "zod";
+import z from "zod";
 import jwt from "jsonwebtoken";
 
 import { AppError } from "../shared/errors/app.error";
@@ -34,8 +34,12 @@ export class ErrorMiddleware {
     /*-----------------------
     Zod Validation Error
   ------------------------*/
-    if (err instanceof ZodError) {
-      ResponseHandler.error(res, STATUS_CODES.BAD_REQUEST, ValidationMessages.VALIDATION_FAILDED);
+    if (err instanceof z.ZodError) {
+      const errorMessages = err.issues
+        .map((issue) => `${issue.path.join(".")}: ${issue.message}`)
+        .join(", ");
+
+      ResponseHandler.error(res, STATUS_CODES.BAD_REQUEST, errorMessages);
       return;
     }
 
