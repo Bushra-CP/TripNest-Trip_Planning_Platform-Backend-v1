@@ -35,9 +35,7 @@ export class ErrorMiddleware {
     Zod Validation Error
   ------------------------*/
     if (err instanceof z.ZodError) {
-      const errorMessages = err.issues
-        .map((issue) => `${issue.path.join(".")}: ${issue.message}`)
-        .join(", ");
+      const errorMessages = err.issues.map((issue) => `${issue.message}`).join(", ");
 
       ResponseHandler.error(res, STATUS_CODES.BAD_REQUEST, errorMessages);
       return;
